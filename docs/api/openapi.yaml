@@ -6425,12 +6425,15 @@ components:
     PanelFinanciero:
       type: object
       required: [torneoId, torneoNombre, estado, liquidado, liquidadoEn, moneda, recaudado, gastosAdministrativos,
-                 aporteRifa, gastos, reintegroOrganizador, comprometidoEnPremios, pozoAlOrganizador, pagos]
+                 aporteRifa, aporteRifaAcreditado, gastos, reintegroOrganizador, comprometidoEnPremios,
+                 pozoAlOrganizador, pagos]
       description: >-
         El panel financiero de un torneo (PICA-342). `reintegroOrganizador` = el menor entre `gastos` y `recaudado`: la
         cuenta de la liquidación. En curso, `comprometidoEnPremios` = `recaudado` - `reintegroOrganizador` +
         `aporteRifa`; liquidado, es lo que se acreditó en premios, y si nadie quedó en un puesto con premio el pozo va al
-        organizador y queda en `pozoAlOrganizador`.
+        organizador y queda en `pozoAlOrganizador`. Liquidado el torneo antes que su rifa, el aporte llega cuando se
+        liquida la rifa: hasta entonces `aporteRifaAcreditado` es menor que `aporteRifa` y no está en
+        `comprometidoEnPremios`.
       properties:
         torneoId: {$ref: '#/components/schemas/Id'}
         torneoNombre: {type: string}
@@ -6441,6 +6444,7 @@ components:
         recaudado: {type: number, description: Lo que pagaron los inscriptos y está en custodia, sin gastos administrativos}
         gastosAdministrativos: {type: number, description: Lo que pagaron aparte los inscriptos; va a la plataforma}
         aporteRifa: {type: number, description: Lo que su rifa destina al pozo por lo vendido hasta ahora; 0 sin rifa}
+        aporteRifaAcreditado: {type: number, description: 'La parte de aporteRifa que ya se acreditó a los ganadores del torneo liquidado; 0 en curso'}
         gastos: {type: number, description: Los gastos que se reintegran al organizador; los comunes y los honorarios depositados}
         reintegroOrganizador: {type: number, description: Lo que cobra el organizador al liquidar; sus gastos, hasta lo recaudado}
         comprometidoEnPremios: {type: number}
