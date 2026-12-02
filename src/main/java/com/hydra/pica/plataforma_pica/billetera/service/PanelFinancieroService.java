@@ -64,18 +64,24 @@ public class PanelFinancieroService {
         BigDecimal aporteRifa = aporteDeLasRifas(torneoId);
         BigDecimal premios = cuentas.retenido().recaudado().subtract(cuentas.reintegro()).add(aporteRifa);
         BigDecimal alOrganizador = BigDecimal.ZERO;
+        BigDecimal aporteRifaAcreditado = BigDecimal.ZERO;
 
         Instant liquidadoEn = custodia.filter(c -> c.getEstado() == EstadoCustodia.LIBERADA)
                 .map(Custodia::getLiberadaEn)
                 .orElse(null);
         if (liquidadoEn != null) {
             RepartoLiquidacion reparto = repartoLiquidacionService.delTorneo(torneo);
+            // el aporte de la rifa entra en los premios recién cuando se paga (HU-606)
             premios = suma(reparto, Rol.PREMIO);
             alOrganizador = suma(reparto, Rol.ORGANIZADOR).subtract(cuentas.reintegro()).max(BigDecimal.ZERO);
+            aporteRifaAcreditado = reparto.lineas().stream()
+                    .filter(l -> l.origen() == RepartoLiquidacion.Origen.APORTE_RIFA)
+                    .map(RepartoLiquidacion.Linea::monto)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
         }
         return new PanelFinanciero(torneo.getId(), torneo.getNombre(), torneo.getEstado(), liquidadoEn != null,
                 liquidadoEn, MONEDA, cuentas.retenido().recaudado(), cuentas.retenido().gastosAdministrativos(),
-                aporteRifa, cuentas.gastos(), cuentas.reintegro(), premios, alOrganizador,
+                aporteRifa, aporteRifaAcreditado, cuentas.gastos(), cuentas.reintegro(), premios, alOrganizador,
                 custodia.map(c -> pagos(c.getId())).orElse(0L));
     }
 
