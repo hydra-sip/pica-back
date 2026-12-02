@@ -1,5 +1,6 @@
 package com.hydra.pica.plataforma_pica.partido.service;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -43,8 +44,9 @@ import org.springframework.transaction.annotation.Transactional;
  * está en {@link SorteoGrupos}.
  *
  * <ul>
- * <li>La semilla es el valor de la ronda de drand fijada al sellar la lista: hasta que sale, 409
- * SEMILLA_NO_DISPONIBLE (son unos segundos). Se guarda con su firma.</li>
+ * <li>La semilla es el valor de la ronda de drand fijada al sellar la lista, la de la fecha de cierre anunciada
+ * ({@code CierreInscripcion}): hasta que sale, 409 SEMILLA_NO_DISPONIBLE con {@code disponibleEn}, cuándo sale. Se
+ * guarda con su firma.</li>
  * <li>Los grupos son los del cupo máximo ({@code cupoMaximo / tamanioGrupo}); si no se llenó, quedan desparejos, y
  * cada uno necesita al menos uno más que los que pasan ({@link MinimoInscriptos}, 409
  * PARTICIPANTES_INSUFICIENTES).</li>
@@ -90,8 +92,10 @@ public class SorteoGruposService {
             throw new IllegalStateException("El torneo " + torneo.getId() + " no fijó la ronda de drand al cerrar");
         }
         if (!drand.salio(ronda)) {
-            throw new ConflictoException(CodigoError.SEMILLA_NO_DISPONIBLE,
-                    "La ronda " + ronda + " de drand todavía no salió: probá de nuevo en unos segundos");
+            Instant disponibleEn = drand.salida(ronda);
+            throw new ConflictoException(CodigoError.SEMILLA_NO_DISPONIBLE, "Los grupos se sortean desde " + disponibleEn
+                    + ", cuando sale la ronda " + ronda + " de drand: la de la fecha de cierre de la inscripción")
+                    .con("disponibleEn", disponibleEn);
         }
         Drand.Pulso pulso = drand.pulso(ronda);
         torneo.setSemillaBracket(pulso.randomness());

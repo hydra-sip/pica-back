@@ -51,6 +51,11 @@ public class Drand {
         return ronda(Instant.now(clock)) >= ronda;
     }
 
+    /** Cuándo sale la ronda: la 1 en el genesis y cada {@code periodo} segundos la siguiente. */
+    public Instant salida(long ronda) {
+        return Instant.ofEpochSecond(genesis + (ronda - 1) * periodo);
+    }
+
     public Duration periodo() {
         return Duration.ofSeconds(periodo);
     }
