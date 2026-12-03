@@ -3,6 +3,7 @@ package com.hydra.pica.plataforma_pica.billetera;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.matchesPattern;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -22,9 +23,11 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import com.hydra.pica.plataforma_pica.EscenarioTorneo;
 import com.hydra.pica.plataforma_pica.TestcontainersConfiguration;
+import com.hydra.pica.plataforma_pica.billetera.repository.CargaCriptoRepository;
 import com.hydra.pica.plataforma_pica.billetera.service.LectorDeCadena;
 import com.hydra.pica.plataforma_pica.billetera.service.LectorDeCadena.CargaRegistrada;
 import com.hydra.pica.plataforma_pica.billetera.service.LectorDeCadena.Transaccion;
@@ -41,8 +44,10 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
@@ -61,9 +66,11 @@ class CargaCriptoIntegracionTest {
     @Autowired private EscenarioTorneo escenario;
     @Autowired private JwtService jwtService;
     @Autowired private AuditoriaRepository auditoriaRepository;
+    @Autowired private JdbcTemplate jdbc;
 
     // los tests no salen a Base Sepolia: cada uno dice qué ve el nodo
     @MockitoBean private LectorDeCadena cadena;
+    @MockitoSpyBean private CargaCriptoRepository cargaCriptoRepository;
 
     @Test
     void alIniciarLaCargaDevuelveLaReferenciaElContratoYLosWeiAPagar() throws Exception {
@@ -397,6 +404,81 @@ class CargaCriptoIntegracionTest {
             ids.add(JsonPath.read(respuesta.get(), "$.id"));
         }
         assertThat(ids).hasSize(hilos).containsOnly(ids.getFirst());
+        mockMvc.perform(get("/api/v1/billetera").header("Authorization", "Bearer " + token(usuario)))
+                .andExpect(jsonPath("$.saldoDisponible").value(10000));
+        mockMvc.perform(get("/api/v1/billetera/movimientos").header("Authorization", "Bearer " + token(usuario)))
+                .andExpect(jsonPath("$.content.length()").value(1));
+    }
+
+    /**
+     * El orden que hace fallar de a ratos al de arriba (PICA-492), forzado: una confirmación lee la carga pendiente y,
+     * antes de preguntar si el hash ya se usó, otra confirmación de la misma carga la acredita. El hash está usado,
+     * pero por esta misma carga: es un reintento, no una transacción que pagó otra carga.
+     */
+    @Test
+    void laConfirmacionQueLlegaJustoDespuesDeOtraDevuelveElMismoMovimiento() throws Exception {
+        Usuario usuario = crearUsuario("cripto");
+        String referencia = referencia(iniciar(usuario, "10000"));
+        String hash = hashAlAzar();
+        cadenaVe(hash, pagoDe(referencia, "100000000000000"), BLOQUE + 10);
+
+        AtomicBoolean primera = new AtomicBoolean(true);
+        List<String> otra = new ArrayList<>();
+        doAnswer(invocacion -> {
+            if (primera.getAndSet(false)) {
+                // la otra confirmación entra y termina mientras esta espera
+                ExecutorService executor = Executors.newSingleThreadExecutor();
+                otra.add(executor.submit(() -> confirmar(usuario, referencia, hash).andExpect(status().isOk())
+                        .andReturn().getResponse().getContentAsString()).get(30, TimeUnit.SECONDS));
+                executor.shutdown();
+            }
+            // lo que respondería el repositorio, que es una interfaz: Mockito no puede llamar al método real
+            return jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM carga_cripto WHERE hash = ?)", Boolean.class, hash);
+        }).when(cargaCriptoRepository).existsByHash(hash);
+
+        String esta = confirmar(usuario, referencia, hash).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(otra).hasSize(1);
+        assertThat((Object) JsonPath.read(esta, "$.id")).isEqualTo(JsonPath.read(otra.getFirst(), "$.id"));
+        mockMvc.perform(get("/api/v1/billetera").header("Authorization", "Bearer " + token(usuario)))
+                .andExpect(jsonPath("$.saldoDisponible").value(10000));
+        mockMvc.perform(get("/api/v1/billetera/movimientos").header("Authorization", "Bearer " + token(usuario)))
+                .andExpect(jsonPath("$.content.length()").value(1));
+    }
+
+    /**
+     * La otra variante (PICA-492): esta confirmación ya preguntó por el hash (todavía nadie lo usó) y, mientras consulta
+     * la red, otra de la misma carga la acredita. Al bloquear la carga tiene que ver que ya está acreditada aunque la
+     * haya leído pendiente al empezar.
+     */
+    @Test
+    void laConfirmacionQueBloqueaDespuesDeOtraDevuelveElMismoMovimiento() throws Exception {
+        Usuario usuario = crearUsuario("cripto");
+        String referencia = referencia(iniciar(usuario, "10000"));
+        String hash = hashAlAzar();
+        cadenaVe(hash, pagoDe(referencia, "100000000000000"), BLOQUE + 10);
+
+        AtomicBoolean primera = new AtomicBoolean(true);
+        List<String> otra = new ArrayList<>();
+        doAnswer(invocacion -> {
+            boolean usado = jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM carga_cripto WHERE hash = ?)",
+                    Boolean.class, hash);
+            if (primera.getAndSet(false)) {
+                // ya contestó que no: la otra confirmación entra y termina antes de que esta bloquee la carga
+                ExecutorService executor = Executors.newSingleThreadExecutor();
+                otra.add(executor.submit(() -> confirmar(usuario, referencia, hash).andExpect(status().isOk())
+                        .andReturn().getResponse().getContentAsString()).get(30, TimeUnit.SECONDS));
+                executor.shutdown();
+            }
+            return usado;
+        }).when(cargaCriptoRepository).existsByHash(hash);
+
+        String esta = confirmar(usuario, referencia, hash).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(otra).hasSize(1);
+        assertThat((Object) JsonPath.read(esta, "$.id")).isEqualTo(JsonPath.read(otra.getFirst(), "$.id"));
         mockMvc.perform(get("/api/v1/billetera").header("Authorization", "Bearer " + token(usuario)))
                 .andExpect(jsonPath("$.saldoDisponible").value(10000));
         mockMvc.perform(get("/api/v1/billetera/movimientos").header("Authorization", "Bearer " + token(usuario)))
