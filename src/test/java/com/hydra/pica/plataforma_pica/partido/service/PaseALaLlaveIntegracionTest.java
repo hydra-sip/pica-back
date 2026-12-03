@@ -84,18 +84,6 @@ class PaseALaLlaveIntegracionTest extends TorneoConGruposBase {
     }
 
     @Test
-    void conUnGrupoSinTerminarLaLlaveSigueVacia() {
-        ordenar(integrantes("A"));
-        ordenar(integrantes("B"));
-        List<Partido> todos = partidoRepository.deLosGrupos(torneo);
-
-        todos.subList(0, todos.size() - 1).forEach(this::jugar);
-
-        assertThat(bracketService.ver(torneo).rondas().getFirst().partidos())
-                .allSatisfy(p -> assertThat(p.local()).isNull());
-    }
-
-    @Test
     void unTripleEmpateCircularSeDefineConUnPartidoDeDesempateYRecienAhiSeArmaLaLlave() {
         List<Long> a = integrantes("A");
         // en A: 0 le gana a 1, 1 a 2 y 2 a 0; los tres le ganan a 3

@@ -63,17 +63,6 @@ class LiquidacionAutomaticaIntegracionTest {
     }
 
     @Test
-    void unResultadoQueNoEsLaFinalNoLiquida() {
-        long torneo = torneoFinalizado();
-        LiquidacionAutomatica encendida = new LiquidacionAutomatica(liquidacionService, liquidacionRifaService,
-                custodiaRepository, rifaRepository, transacciones, true, Clock.systemUTC());
-
-        encendida.alConfirmarResultado(new ResultadoConfirmado(torneo, null, null, false));
-
-        assertThat(custodiaRepository.findByTorneoId(torneo)).isEmpty();
-    }
-
-    @Test
     void laRevisionLiquidaLosQueQuedaronSinLiquidarYUnaSegundaVueltaNoHaceNada() {
         long torneo = torneoFinalizado();
 

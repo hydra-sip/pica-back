@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.startsWith;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 import java.util.Arrays;
@@ -92,20 +91,6 @@ class AvisoObjecionIntegracionTest {
     }
 
     @Test
-    @DisplayName("un árbitro que solo carga resultados no la recibe: no la puede resolver")
-    void sinPermisoParaResolverNoLaRecibe() {
-        Escenario e = torneo(false);
-
-        objetar(e);
-
-        assertThat(notificaciones(e.arbitro())).isEmpty();
-        verify(emailService, never()).enviarAviso(eq(email(e.arbitro())), startsWith("Objetaron "),
-                contains("/objeciones"));
-        assertThat(notificaciones(e.organizador())).extracting(n -> n.get("tipo"))
-                .containsExactly("RESULTADO_OBJETADO");
-    }
-
-    @Test
     @DisplayName("Mis designaciones cuenta las objeciones que esperan el laudo, y después del laudo ninguna")
     void misDesignacionesCuentaLasObjecionesPendientes() {
         Escenario e = torneo(true);
@@ -116,16 +101,6 @@ class AvisoObjecionIntegracionTest {
 
         laudoService.laudar(e.arbitro(), e.partido(),
                 new LaudoRequest(1, 2, null, null, "La planilla firmada dice 1-2", evidencia));
-        assertThat(pendientes(e)).isZero();
-    }
-
-    @Test
-    @DisplayName("sin permiso para resolverlas, Mis designaciones no cuenta las objeciones")
-    void sinPermisoNoCuenta() {
-        Escenario e = torneo(false);
-
-        objetar(e);
-
         assertThat(pendientes(e)).isZero();
     }
 

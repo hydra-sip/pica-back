@@ -36,8 +36,8 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Quién arbitra (PICA-237) contra Postgres: solo un designado que aceptó, con el permiso que le dieron, y el que se
- * quita pierde el acceso. Cada test hace rollback al terminar.
+ * Quién arbitra (PICA-237) contra Postgres: los permisos guardados en sus columnas y que con partidos asignados no se
+ * quita. Las demás reglas están en ArbitrajeTest. Cada test hace rollback al terminar.
  */
 @SpringBootTest
 @ActiveProfiles("dev")
@@ -71,13 +71,6 @@ class ArbitrajeIntegracionTest {
     }
 
     @Test
-    void pendienteTodaviaNoArbitra() {
-        assertThat(arbitraje.puedeArbitrar(torneo, arbitro, PermisoArbitro.CARGAR_RESULTADOS)).isFalse();
-        assertThatThrownBy(() -> arbitraje.validarArbitroDePartido(torneo, arbitro))
-                .extracting("codigo").isEqualTo(CodigoError.ARBITRO_NO_HABILITADO);
-    }
-
-    @Test
     void aceptadoArbitraSoloConSusPermisos() {
         aceptar();
 
@@ -86,22 +79,6 @@ class ArbitrajeIntegracionTest {
         assertThatThrownBy(() -> arbitraje.exigir(torneo, arbitro, PermisoArbitro.RESOLVER_OBJECIONES))
                 .extracting("codigo").isEqualTo(CodigoError.SIN_PERMISO);
         arbitraje.validarArbitroDePartido(torneo, arbitro);
-    }
-
-    @Test
-    void quienNoEstaDesignadoNoArbitra() {
-        assertThat(arbitraje.puedeArbitrar(torneo, organizador, PermisoArbitro.CARGAR_RESULTADOS)).isFalse();
-        assertThatThrownBy(() -> arbitraje.validarArbitroDePartido(torneo, organizador))
-                .extracting("codigo").isEqualTo(CodigoError.ARBITRO_NO_HABILITADO);
-    }
-
-    @Test
-    void elQueSeQuitaPierdeElAcceso() {
-        aceptar();
-
-        arbitrosService.quitar(organizador, torneo, arbitro);
-
-        assertThat(arbitraje.puedeArbitrar(torneo, arbitro, PermisoArbitro.CARGAR_RESULTADOS)).isFalse();
     }
 
     @Test

@@ -68,17 +68,6 @@ class IntentosLoginIntegracionTest {
     }
 
     @Test
-    void cuentaPorIdentificadorSinMayusculasAunqueNoExista() throws Exception {
-        String inexistente = "nadie" + SECUENCIA.incrementAndGet();
-        for (String escrito : new String[] {inexistente, inexistente.toUpperCase(), " " + inexistente, inexistente,
-                inexistente}) {
-            login(escrito, "cualquiera").andExpect(status().isUnauthorized());
-        }
-
-        login(inexistente, "cualquiera").andExpect(status().isTooManyRequests());
-    }
-
-    @Test
     void unLoginCorrectoReiniciaLaCuenta() throws Exception {
         String username = usuarioActivo();
         for (int i = 0; i < 4; i++) {

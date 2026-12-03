@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doReturn;
-import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
@@ -16,10 +15,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.Map;
 
 import com.hydra.pica.plataforma_pica.TestcontainersConfiguration;
-import com.hydra.pica.plataforma_pica.billetera.domain.TipoMovimiento;
-import com.hydra.pica.plataforma_pica.billetera.service.CobroRechazadoException;
 import com.hydra.pica.plataforma_pica.billetera.service.CobroService;
-import com.hydra.pica.plataforma_pica.billetera.service.SolicitudCobro;
 import com.hydra.pica.plataforma_pica.common.error.ApiException;
 import com.hydra.pica.plataforma_pica.common.error.CodigoError;
 import com.hydra.pica.plataforma_pica.control.service.BloqueoService;
@@ -37,7 +33,6 @@ import jakarta.persistence.EntityManager;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
@@ -49,8 +44,10 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Borrador de inscripción individual (PICA-208) contra Postgres, con V14: crear, ver y cancelar, y las
- * reglas de quién puede inscribirse. Cada test hace rollback al terminar.
+ * Borrador de inscripción individual (PICA-208) contra Postgres, con V14: el camino de cada operación con la base,
+ * las consultas que deciden duplicados y cupo, el cobro y las reglas de la base. Lo que se decide en Java está en
+ * {@link InscripcionServiceTest}, {@link PagoInscripcionServiceTest} e {@link InscripcionComunTest}. Cada test hace
+ * rollback al terminar.
  */
 @SpringBootTest
 @ActiveProfiles("dev")
@@ -94,104 +91,19 @@ class InscripcionServiceIntegracionTest {
     }
 
     @Test
-    void unTorneoInexistenteNoSeEncuentra() {
-        assertError(() -> inscripcionService.crear(jugador, 999_999L, null), HttpStatus.NOT_FOUND, CodigoError.TORNEO_NO_ENCONTRADO);
-    }
-
-    @Test
     void unTorneoDadoDeBajaNoSeEncuentra() {
         jdbc.update("UPDATE torneo SET eliminado_en = now() WHERE id = ?", torneo);
 
         assertError(() -> inscripcionService.crear(jugador, torneo, null), HttpStatus.NOT_FOUND, CodigoError.TORNEO_NO_ENCONTRADO);
     }
 
-    @Test
-    void sinLaInscripcionAbiertaNoSePuedeCrear() {
-        long cerrado = torneoIndividual("INSCRIPCION_CERRADA", "now() + interval '1 day'");
-
-        assertError(() -> inscripcionService.crear(jugador, cerrado, null), HttpStatus.CONFLICT, CodigoError.INSCRIPCION_NO_ABIERTA);
-    }
-
-    @Test
-    void conLaFechaDeCierrePasadaNoSePuedeCrear() {
-        long vencido = torneoIndividual("INSCRIPCION_ABIERTA", "now() - interval '1 minute'");
-
-        assertError(() -> inscripcionService.crear(jugador, vencido, null), HttpStatus.CONFLICT, CodigoError.INSCRIPCION_NO_ABIERTA);
-    }
-
-    @Test
-    void unTorneoPorEquiposTodaviaNoSeInscribeDesdeAca() {
-        long porEquipos = torneoPorEquipos();
-
-        assertError(() -> inscripcionService.crear(jugador, porEquipos, null), HttpStatus.BAD_REQUEST, CodigoError.VALIDACION);
-    }
-
-    @Test
-    void unTorneoInexistenteGanaSobreUnUsuarioNoActivo() {
-        Usuario sinVerificar = usuario("pend2_insc");
-        sinVerificar.setEstado(EstadoUsuario.PENDIENTE_VERIFICACION);
-        usuarioRepository.saveAndFlush(sinVerificar);
-
-        assertError(() -> inscripcionService.crear(sinVerificar.getId(), 999_999L, null), HttpStatus.NOT_FOUND, CodigoError.TORNEO_NO_ENCONTRADO);
-    }
-
     // --- quién puede inscribirse --------------------------------------------
-
-    @Test
-    void unUsuarioQueNoEstaActivoNoSeInscribe() {
-        Usuario sinVerificar = usuario("pend_insc");
-        sinVerificar.setEstado(EstadoUsuario.PENDIENTE_VERIFICACION);
-        usuarioRepository.saveAndFlush(sinVerificar);
-
-        assertError(() -> inscripcionService.crear(sinVerificar.getId(), torneo, null), HttpStatus.CONFLICT, CodigoError.USUARIO_NO_ACTIVO);
-    }
-
-    @Test
-    void unUsuarioConUnBloqueoVigenteNoSeInscribe() {
-        Usuario bloqueado = usuario("bloq_insc");
-        bloqueoService.bloquear(bloqueado, "Mala conducta", Instant.now().plus(5, ChronoUnit.DAYS));
-
-        assertError(() -> inscripcionService.crear(bloqueado.getId(), torneo, null), HttpStatus.FORBIDDEN, CodigoError.USUARIO_BLOQUEADO);
-    }
-
-    @Test
-    void elOrganizadorNoSeInscribeEnSuTorneo() {
-        assertError(() -> inscripcionService.crear(organizador, torneo, null), HttpStatus.FORBIDDEN, CodigoError.INSCRIPCION_NO_PERMITIDA_EN_TORNEO);
-    }
-
-    @Test
-    void unArbitroDesignadoNoSeInscribeEnElTorneo() {
-        jdbc.update("INSERT INTO torneo_arbitro (torneo_id, usuario_id) VALUES (?, ?)", torneo, jugador);
-
-        assertError(() -> inscripcionService.crear(jugador, torneo, null), HttpStatus.FORBIDDEN, CodigoError.INSCRIPCION_NO_PERMITIDA_EN_TORNEO);
-    }
 
     @Test
     void conUnaInscripcionActivaNoSeInscribeDeNuevo() {
         inscripcionDe(jugador, "PENDIENTE_PAGO");
 
         assertError(() -> inscripcionService.crear(jugador, torneo, null), HttpStatus.CONFLICT, CodigoError.INSCRIPCION_DUPLICADA);
-    }
-
-    @Test
-    void conUnaConfirmadaTampocoSeInscribeDeNuevo() {
-        inscripcionDe(jugador, "CONFIRMADA");
-
-        assertError(() -> inscripcionService.crear(jugador, torneo, null), HttpStatus.CONFLICT, CodigoError.INSCRIPCION_DUPLICADA);
-    }
-
-    @Test
-    void elErrorPorUnaActivaTraeElIdDeEsaInscripcionEnUnCampoAparte() {
-        long activa = inscripcionDe(jugador, "PENDIENTE_PAGO");
-
-        assertThat(inscripcionIdDelError(() -> inscripcionService.crear(jugador, torneo, null))).isEqualTo(activa);
-    }
-
-    @Test
-    void elErrorPorUnBorradorExistenteTraeSuIdEnUnCampoAparte() {
-        long existente = inscripcionDe(jugador, "BORRADOR");
-
-        assertThat(inscripcionIdDelError(() -> inscripcionService.crear(jugador, torneo, null))).isEqualTo(existente);
     }
 
     @Test
@@ -241,48 +153,7 @@ class InscripcionServiceIntegracionTest {
         assertThat(vista.estado()).isEqualTo(EstadoInscripcion.BORRADOR);
     }
 
-    @Test
-    void elDetalleTraeElTorneoConSuNombreYSuSlug() {
-        jdbc.update("UPDATE torneo SET slug = ? WHERE id = ?", "torneo-de-prueba", torneo);
-        long id = inscripcionDe(jugador, "BORRADOR");
-
-        InscripcionDetalle vista = inscripcionService.detalle(jugador, id);
-
-        assertThat(vista.torneo().id()).isEqualTo(torneo);
-        assertThat(vista.torneo().nombre()).isEqualTo("Torneo");
-        assertThat(vista.torneo().slug()).isEqualTo("torneo-de-prueba");
-    }
-
-    @Test
-    void elOrganizadorDelTorneoVeLaInscripcion() {
-        long id = inscripcionDe(jugador, "BORRADOR");
-
-        assertThat(inscripcionService.detalle(organizador, id).id()).isEqualTo(id);
-    }
-
-    @Test
-    void otroUsuarioNoVeLaInscripcion() {
-        long id = inscripcionDe(jugador, "BORRADOR");
-        Long otro = usuario("otro_insc").getId();
-
-        assertError(() -> inscripcionService.detalle(otro, id), HttpStatus.NOT_FOUND, CodigoError.INSCRIPCION_NO_ENCONTRADA);
-    }
-
-    @Test
-    void unaInscripcionInexistenteNoSeEncuentra() {
-        assertError(() -> inscripcionService.detalle(jugador, 999_999L), HttpStatus.NOT_FOUND, CodigoError.INSCRIPCION_NO_ENCONTRADA);
-    }
-
     // --- cancelar -----------------------------------------------------------
-
-    @Test
-    void cancelaUnBorrador() {
-        long id = inscripcionDe(jugador, "BORRADOR");
-
-        inscripcionService.cancelar(jugador, id);
-
-        assertThat(inscripcionService.detalle(jugador, id).estado()).isEqualTo(EstadoInscripcion.CANCELADA);
-    }
 
     @Test
     void cancelarUnBorradorQuedaGuardadoEnLaBase() {
@@ -292,36 +163,6 @@ class InscripcionServiceIntegracionTest {
         entityManager.flush(); // sin flush el test no ve lo que la base rechaza al guardar
 
         assertThat(jdbc.queryForObject("SELECT estado FROM inscripcion WHERE id = ?", String.class, id)).isEqualTo("CANCELADA");
-    }
-
-    @Test
-    void cancelaUnaPendienteDePago() {
-        long id = inscripcionDe(jugador, "PENDIENTE_PAGO");
-
-        inscripcionService.cancelar(jugador, id);
-
-        assertThat(inscripcionService.detalle(jugador, id).estado()).isEqualTo(EstadoInscripcion.CANCELADA);
-    }
-
-    @Test
-    void unaConfirmadaNoSeCancelaDesdeAca() {
-        long id = inscripcionDe(jugador, "CONFIRMADA");
-
-        assertError(() -> inscripcionService.cancelar(jugador, id), HttpStatus.CONFLICT, CodigoError.INSCRIPCION_NO_EDITABLE);
-    }
-
-    @Test
-    void unaYaCanceladaNoSeCancelaDeNuevo() {
-        long id = inscripcionDe(jugador, "CANCELADA");
-
-        assertError(() -> inscripcionService.cancelar(jugador, id), HttpStatus.CONFLICT, CodigoError.INSCRIPCION_NO_EDITABLE);
-    }
-
-    @Test
-    void soloElParticipanteCancelaSuInscripcion() {
-        long id = inscripcionDe(jugador, "BORRADOR");
-
-        assertError(() -> inscripcionService.cancelar(organizador, id), HttpStatus.NOT_FOUND, CodigoError.INSCRIPCION_NO_ENCONTRADA);
     }
 
     // --- confirmar ----------------------------------------------------------
@@ -336,92 +177,6 @@ class InscripcionServiceIntegracionTest {
         assertThat(confirmada.estado()).isEqualTo(EstadoInscripcion.PENDIENTE_PAGO);
         assertThat(confirmada.reglamentoAceptadoEn()).isAfterOrEqualTo(antes.minusSeconds(1));
         assertThat(inscripcionService.detalle(jugador, id).estado()).isEqualTo(EstadoInscripcion.PENDIENTE_PAGO);
-    }
-
-    @Test
-    void sinAceptarElReglamentoNoSeConfirmaYSigueEnBorrador() {
-        long id = inscripcionDe(jugador, "BORRADOR");
-
-        assertError(() -> inscripcionService.confirmar(jugador, id, false), HttpStatus.CONFLICT, CodigoError.REGLAMENTO_NO_ACEPTADO);
-
-        InscripcionDetalle vista = inscripcionService.detalle(jugador, id);
-        assertThat(vista.estado()).isEqualTo(EstadoInscripcion.BORRADOR);
-        assertThat(vista.reglamentoAceptadoEn()).isNull();
-    }
-
-    @Test
-    void soloSeConfirmaUnBorrador() {
-        for (String estado : new String[] {"PENDIENTE_PAGO", "CONFIRMADA", "CANCELADA"}) {
-            long id = inscripcionDe(usuario("u_" + estado.toLowerCase()).getId(), estado);
-            Long dueno = jdbc.queryForObject("SELECT usuario_id FROM inscripcion WHERE id = ?", Long.class, id);
-
-            assertError(() -> inscripcionService.confirmar(dueno, id, true), HttpStatus.CONFLICT, CodigoError.INSCRIPCION_NO_EDITABLE);
-        }
-    }
-
-    @Test
-    void soloElParticipanteConfirmaSuInscripcion() {
-        long id = inscripcionDe(jugador, "BORRADOR");
-
-        assertError(() -> inscripcionService.confirmar(organizador, id, true), HttpStatus.NOT_FOUND, CodigoError.INSCRIPCION_NO_ENCONTRADA);
-        assertError(() -> inscripcionService.confirmar(usuario("otro_conf").getId(), id, true), HttpStatus.NOT_FOUND, CodigoError.INSCRIPCION_NO_ENCONTRADA);
-        assertThat(inscripcionService.detalle(jugador, id).estado()).isEqualTo(EstadoInscripcion.BORRADOR);
-    }
-
-    @Test
-    void alConfirmarElTorneoTieneQueSeguirAbierto() {
-        long id = inscripcionDe(jugador, "BORRADOR");
-        jdbc.update("UPDATE torneo SET estado = 'INSCRIPCION_CERRADA' WHERE id = ?", torneo);
-
-        assertError(() -> inscripcionService.confirmar(jugador, id, true), HttpStatus.CONFLICT, CodigoError.INSCRIPCION_NO_ABIERTA);
-    }
-
-    @Test
-    void alConfirmarLaFechaDeCierreNoPuedePasar() {
-        long id = inscripcionDe(jugador, "BORRADOR");
-        jdbc.update("UPDATE torneo SET cierre_inscripcion_en = now() - interval '1 minute' WHERE id = ?", torneo);
-
-        assertError(() -> inscripcionService.confirmar(jugador, id, true), HttpStatus.CONFLICT, CodigoError.INSCRIPCION_NO_ABIERTA);
-    }
-
-    @Test
-    void unUsuarioBloqueadoDespuesDelBorradorNoConfirma() {
-        Usuario bloqueado = usuario("bloq_conf");
-        long id = inscripcionDe(bloqueado.getId(), "BORRADOR");
-        bloqueoService.bloquear(bloqueado, "Mala conducta", Instant.now().plus(5, ChronoUnit.DAYS));
-
-        assertError(() -> inscripcionService.confirmar(bloqueado.getId(), id, true), HttpStatus.FORBIDDEN, CodigoError.USUARIO_BLOQUEADO);
-    }
-
-    @Test
-    void unUsuarioQueDejoDeEstarActivoNoConfirma() {
-        Usuario suspendido = usuario("susp_conf");
-        long id = inscripcionDe(suspendido.getId(), "BORRADOR");
-        suspendido.setEstado(EstadoUsuario.PENDIENTE_VERIFICACION);
-        usuarioRepository.saveAndFlush(suspendido);
-
-        assertError(() -> inscripcionService.confirmar(suspendido.getId(), id, true), HttpStatus.CONFLICT, CodigoError.USUARIO_NO_ACTIVO);
-    }
-
-    @Test
-    void conOtraInscripcionActivaEnElTorneoNoSeConfirma() {
-        long borrador = inscripcionDe(jugador, "BORRADOR");
-        inscripcionDe(jugador, "PENDIENTE_PAGO");
-
-        assertError(() -> inscripcionService.confirmar(jugador, borrador, true), HttpStatus.CONFLICT, CodigoError.INSCRIPCION_DUPLICADA);
-        assertThat(inscripcionService.detalle(jugador, borrador).estado()).isEqualTo(EstadoInscripcion.BORRADOR);
-    }
-
-    @Test
-    void conElCupoCompletoNoSeConfirmaYSigueEnBorrador() {
-        long id = inscripcionDe(jugador, "BORRADOR");
-        llenarElCupo(2);
-
-        assertError(() -> inscripcionService.confirmar(jugador, id, true), HttpStatus.CONFLICT, CodigoError.CUPO_COMPLETO);
-
-        InscripcionDetalle vista = inscripcionService.detalle(jugador, id);
-        assertThat(vista.estado()).isEqualTo(EstadoInscripcion.BORRADOR);
-        assertThat(vista.reglamentoAceptadoEn()).isNull();
     }
 
     @Test
@@ -443,35 +198,6 @@ class InscripcionServiceIntegracionTest {
 
         assertThat(confirmada.estado()).isEqualTo(EstadoInscripcion.CONFIRMADA);
         assertThat(confirmada.reglamentoAceptadoEn()).isNotNull();
-    }
-
-    @Test
-    void enUnTorneoGratisConElCupoCompletoTampocoSeConfirma() {
-        long gratis = torneoIndividualGratis();
-        jdbc.update("UPDATE torneo SET cupo_maximo = 2 WHERE id = ?", gratis);
-        inscripcionEn(gratis, usuario("g1_cupo").getId(), "CONFIRMADA");
-        inscripcionEn(gratis, usuario("g2_cupo").getId(), "CONFIRMADA");
-        long id = inscripcionEn(gratis, jugador, "BORRADOR");
-
-        assertError(() -> inscripcionService.confirmar(jugador, id, true), HttpStatus.CONFLICT, CodigoError.CUPO_COMPLETO);
-        assertThat(inscripcionService.detalle(jugador, id).estado()).isEqualTo(EstadoInscripcion.BORRADOR);
-    }
-
-    @Test
-    void unTorneoDadoDeBajaNoSeConfirma() {
-        long id = inscripcionDe(jugador, "BORRADOR");
-        jdbc.update("UPDATE torneo SET eliminado_en = now() WHERE id = ?", torneo);
-
-        assertError(() -> inscripcionService.confirmar(jugador, id, true), HttpStatus.NOT_FOUND, CodigoError.TORNEO_NO_ENCONTRADO);
-    }
-
-    @Test
-    void unTorneoGratisDadoDeBajaTampocoSeConfirma() {
-        long gratis = torneoIndividualGratis();
-        long id = inscripcionEn(gratis, jugador, "BORRADOR");
-        jdbc.update("UPDATE torneo SET eliminado_en = now() WHERE id = ?", gratis);
-
-        assertError(() -> inscripcionService.confirmar(jugador, id, true), HttpStatus.NOT_FOUND, CodigoError.TORNEO_NO_ENCONTRADO);
     }
 
     @Test
@@ -520,74 +246,6 @@ class InscripcionServiceIntegracionTest {
     }
 
     @Test
-    void elResumenDePagoSumaLosGastosAdministrativos() {
-        jdbc.update("UPDATE torneo SET pct_gastos_administrativos = 10 WHERE id = ?", torneo);
-        long id = inscripcionDe(jugador, "PENDIENTE_PAGO");
-
-        ResumenPago resumen = pagoInscripcionService.resumenPago(jugador, id);
-
-        assertThat(resumen.monto()).isEqualByComparingTo("1000");
-        assertThat(resumen.gastosAdministrativos()).isEqualByComparingTo("100");
-        assertThat(resumen.total()).isEqualByComparingTo("1100");
-    }
-
-    @Test
-    void reintentarElPagoDeUnaConfirmadaRespondeConExitoYNoCobraDeNuevo() {
-        long id = inscripcionDe(jugador, "PENDIENTE_PAGO");
-        pagoInscripcionService.pagar(jugador, id);
-
-        InscripcionDetalle reintento = pagoInscripcionService.pagar(jugador, id);
-
-        assertThat(reintento.estado()).isEqualTo(EstadoInscripcion.CONFIRMADA);
-        assertThat(movimientosDe(id)).isEqualTo(1);
-    }
-
-    @Test
-    void reintentarUnaConfirmadaSigueSiendoExitoAunqueElTorneoYaCerro() {
-        long id = inscripcionDe(jugador, "CONFIRMADA");
-        jdbc.update("UPDATE torneo SET estado = 'INSCRIPCION_CERRADA' WHERE id = ?", torneo);
-
-        assertThat(pagoInscripcionService.pagar(jugador, id).estado()).isEqualTo(EstadoInscripcion.CONFIRMADA);
-        assertThat(movimientosDe(id)).isZero();
-    }
-
-    @Test
-    void elCobroLlevaLaClaveDeLaInscripcionElMontoDelTorneoYElTipoInscripcion() {
-        long id = inscripcionDe(jugador, "PENDIENTE_PAGO");
-
-        pagoInscripcionService.pagar(jugador, id);
-
-        ArgumentCaptor<SolicitudCobro> solicitud = ArgumentCaptor.forClass(SolicitudCobro.class);
-        verify(cobroService).cobrar(solicitud.capture());
-        assertThat(solicitud.getValue().claveIdempotencia()).isEqualTo("inscripcion-" + id);
-        assertThat(solicitud.getValue().tipo()).isEqualTo(TipoMovimiento.INSCRIPCION);
-        assertThat(solicitud.getValue().monto()).isEqualByComparingTo("1000");
-        assertThat(solicitud.getValue().usuarioId()).isEqualTo(jugador);
-        assertThat(solicitud.getValue().torneoId()).isEqualTo(torneo);
-        assertThat(solicitud.getValue().inscripcionId()).isEqualTo(id);
-    }
-
-    @Test
-    void reintentarUnaConfirmadaSigueSiendoExitoAunqueElTorneoSeHayaDadoDeBaja() {
-        long id = inscripcionDe(jugador, "CONFIRMADA");
-        jdbc.update("UPDATE torneo SET eliminado_en = now() WHERE id = ?", torneo);
-
-        assertThat(pagoInscripcionService.pagar(jugador, id).estado()).isEqualTo(EstadoInscripcion.CONFIRMADA);
-        verify(cobroService, never()).cobrar(any());
-    }
-
-    @Test
-    void soloSePagaUnaPendienteDePago() {
-        for (String estado : new String[] {"BORRADOR", "CANCELADA"}) {
-            Long dueno = usuario("pagar_" + estado.toLowerCase()).getId();
-            long id = inscripcionDe(dueno, estado);
-
-            assertError(() -> pagoInscripcionService.pagar(dueno, id), HttpStatus.CONFLICT, CodigoError.INSCRIPCION_NO_EDITABLE);
-            assertThat(movimientosDe(id)).isZero();
-        }
-    }
-
-    @Test
     void soloElParticipantePagaSuInscripcion() {
         long id = inscripcionDe(jugador, "PENDIENTE_PAGO");
 
@@ -608,41 +266,12 @@ class InscripcionServiceIntegracionTest {
     }
 
     @Test
-    void alPagarLaFechaDeCierreNoPuedePasar() {
-        long id = inscripcionDe(jugador, "PENDIENTE_PAGO");
-        jdbc.update("UPDATE torneo SET cierre_inscripcion_en = now() - interval '1 minute' WHERE id = ?", torneo);
-
-        assertError(() -> pagoInscripcionService.pagar(jugador, id), HttpStatus.CONFLICT, CodigoError.INSCRIPCION_NO_ABIERTA);
-        assertThat(movimientosDe(id)).isZero();
-    }
-
-    @Test
-    void unTorneoDadoDeBajaNoSePaga() {
-        long id = inscripcionDe(jugador, "PENDIENTE_PAGO");
-        jdbc.update("UPDATE torneo SET eliminado_en = now() WHERE id = ?", torneo);
-
-        assertError(() -> pagoInscripcionService.pagar(jugador, id), HttpStatus.NOT_FOUND, CodigoError.TORNEO_NO_ENCONTRADO);
-        assertThat(movimientosDe(id)).isZero();
-    }
-
-    @Test
     void unUsuarioBloqueadoDespuesDeConfirmarNoPagaNiSeLeCobra() {
         Usuario bloqueado = usuario("bloq_pago");
         long id = inscripcionDe(bloqueado.getId(), "PENDIENTE_PAGO");
         bloqueoService.bloquear(bloqueado, "Mala conducta", Instant.now().plus(5, ChronoUnit.DAYS));
 
         assertError(() -> pagoInscripcionService.pagar(bloqueado.getId(), id), HttpStatus.FORBIDDEN, CodigoError.USUARIO_BLOQUEADO);
-        assertThat(movimientosDe(id)).isZero();
-    }
-
-    @Test
-    void unUsuarioQueDejoDeEstarActivoNoPaga() {
-        Usuario inactivo = usuario("inact_pago");
-        long id = inscripcionDe(inactivo.getId(), "PENDIENTE_PAGO");
-        inactivo.setEstado(EstadoUsuario.PENDIENTE_VERIFICACION);
-        usuarioRepository.saveAndFlush(inactivo);
-
-        assertError(() -> pagoInscripcionService.pagar(inactivo.getId(), id), HttpStatus.CONFLICT, CodigoError.USUARIO_NO_ACTIVO);
         assertThat(movimientosDe(id)).isZero();
     }
 
@@ -656,48 +285,6 @@ class InscripcionServiceIntegracionTest {
         verify(cobroService, never()).cobrar(any());
         assertThat(movimientosDe(id)).isZero();
         assertThat(inscripcionService.detalle(jugador, id).estado()).isEqualTo(EstadoInscripcion.PENDIENTE_PAGO);
-    }
-
-    @Test
-    void lasPendientesDePagoNoOcupanCupoAlPagar() {
-        long id = inscripcionDe(jugador, "PENDIENTE_PAGO");
-        jdbc.update("UPDATE torneo SET cupo_maximo = 2 WHERE id = ?", torneo);
-        inscripcionDe(usuario("conf_pago").getId(), "CONFIRMADA");
-        inscripcionDe(usuario("pend_pago").getId(), "PENDIENTE_PAGO");
-
-        assertThat(pagoInscripcionService.pagar(jugador, id).estado()).isEqualTo(EstadoInscripcion.CONFIRMADA);
-    }
-
-    @Test
-    void siElCobroSeRechazaLaInscripcionSigueEnPendienteDePago() {
-        long id = inscripcionDe(jugador, "PENDIENTE_PAGO");
-        doThrow(new CobroRechazadoException("sin fondos")).when(cobroService).cobrar(any());
-
-        assertError(() -> pagoInscripcionService.pagar(jugador, id), HttpStatus.CONFLICT, CodigoError.COBRO_RECHAZADO);
-
-        assertThat(inscripcionService.detalle(jugador, id).estado()).isEqualTo(EstadoInscripcion.PENDIENTE_PAGO);
-        assertThat(movimientosDe(id)).isZero();
-    }
-
-    @Test
-    void enUnTorneoSinCostoPagarConfirmaSinCobrar() {
-        long gratis = torneoIndividualGratis();
-        long id = inscripcionEn(gratis, jugador, "PENDIENTE_PAGO");
-
-        assertThat(pagoInscripcionService.pagar(jugador, id).estado()).isEqualTo(EstadoInscripcion.CONFIRMADA);
-
-        verify(cobroService, never()).cobrar(any());
-    }
-
-    @Test
-    void enUnTorneoSinCostoConElCupoCompletoTampocoSePaga() {
-        long gratis = torneoIndividualGratis();
-        jdbc.update("UPDATE torneo SET cupo_maximo = 2 WHERE id = ?", gratis);
-        inscripcionEn(gratis, usuario("g1_pago").getId(), "CONFIRMADA");
-        inscripcionEn(gratis, usuario("g2_pago").getId(), "CONFIRMADA");
-        long id = inscripcionEn(gratis, jugador, "PENDIENTE_PAGO");
-
-        assertError(() -> pagoInscripcionService.pagar(jugador, id), HttpStatus.CONFLICT, CodigoError.CUPO_COMPLETO);
     }
 
     // --- resumen de pago ----------------------------------------------------
@@ -724,25 +311,6 @@ class InscripcionServiceIntegracionTest {
         assertThat(resumen.cierreInscripcionEn()).isAfter(Instant.now());
     }
 
-    @Test
-    void elResumenSoloSeVeEnPendienteDePago() {
-        for (String estado : new String[] {"BORRADOR", "CONFIRMADA", "CANCELADA"}) {
-            Long dueno = usuario("res_" + estado.toLowerCase()).getId();
-            long id = inscripcionDe(dueno, estado);
-
-            assertError(() -> pagoInscripcionService.resumenPago(dueno, id), HttpStatus.CONFLICT, CodigoError.INSCRIPCION_NO_EDITABLE);
-        }
-    }
-
-    @Test
-    void elResumenSoloLoVeElParticipante() {
-        long id = inscripcionDe(jugador, "PENDIENTE_PAGO");
-
-        assertError(() -> pagoInscripcionService.resumenPago(organizador, id), HttpStatus.NOT_FOUND, CodigoError.INSCRIPCION_NO_ENCONTRADA);
-        assertError(() -> pagoInscripcionService.resumenPago(usuario("otro_res").getId(), id), HttpStatus.NOT_FOUND, CodigoError.INSCRIPCION_NO_ENCONTRADA);
-        assertError(() -> pagoInscripcionService.resumenPago(jugador, 999_999L), HttpStatus.NOT_FOUND, CodigoError.INSCRIPCION_NO_ENCONTRADA);
-    }
-
     // --- reabrir ------------------------------------------------------------
 
     @Test
@@ -756,52 +324,6 @@ class InscripcionServiceIntegracionTest {
         assertThat(reabierta.reglamentoAceptadoEn()).isNull();
         Map<String, Object> guardada = jdbc.queryForMap("SELECT estado, reglamento_aceptado_en FROM inscripcion WHERE id = ?", id);
         assertThat(guardada).containsEntry("estado", "BORRADOR").containsEntry("reglamento_aceptado_en", null);
-    }
-
-    @Test
-    void soloSeReabreUnaPendienteDePagoYLasDemasQuedanComoEstaban() {
-        for (String estado : new String[] {"BORRADOR", "CONFIRMADA", "CANCELADA"}) {
-            Long dueno = usuario("reabrir_" + estado.toLowerCase()).getId();
-            long id = inscripcionDe(dueno, estado);
-
-            assertError(() -> inscripcionService.reabrir(dueno, id), HttpStatus.CONFLICT, CodigoError.INSCRIPCION_NO_EDITABLE);
-
-            assertThat(jdbc.queryForObject("SELECT estado FROM inscripcion WHERE id = ?", String.class, id)).isEqualTo(estado);
-        }
-    }
-
-    @Test
-    void soloElParticipanteReabreSuInscripcionYParaLosDemasNoExiste() {
-        long id = inscripcionDe(jugador, "PENDIENTE_PAGO");
-
-        assertError(() -> inscripcionService.reabrir(organizador, id), HttpStatus.NOT_FOUND, CodigoError.INSCRIPCION_NO_ENCONTRADA);
-        assertError(() -> inscripcionService.reabrir(usuario("otro_reabrir").getId(), id), HttpStatus.NOT_FOUND, CodigoError.INSCRIPCION_NO_ENCONTRADA);
-        assertError(() -> inscripcionService.reabrir(jugador, 999_999L), HttpStatus.NOT_FOUND, CodigoError.INSCRIPCION_NO_ENCONTRADA);
-
-        assertThat(jdbc.queryForObject("SELECT estado FROM inscripcion WHERE id = ?", String.class, id)).isEqualTo("PENDIENTE_PAGO");
-    }
-
-    @Test
-    void reabrirNoLiberaNiOcupaCupoNiTocaLosMovimientos() {
-        jdbc.update("UPDATE torneo SET cupo_maximo = 2 WHERE id = ?", torneo);
-        inscripcionDe(usuario("conf_reabrir").getId(), "CONFIRMADA");
-        inscripcionDe(usuario("pend_reabrir").getId(), "PENDIENTE_PAGO");
-        long id = inscripcionDe(jugador, "PENDIENTE_PAGO");
-
-        inscripcionService.reabrir(jugador, id);
-
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM inscripcion WHERE torneo_id = ? AND estado = 'CONFIRMADA'", Integer.class, torneo))
-                .isEqualTo(1);
-        assertThat(movimientosDe(id)).isZero();
-        verify(cobroService, never()).cobrar(any());
-    }
-
-    @Test
-    void reabrirNoPideCupoAunqueElTorneoYaEsteLleno() {
-        long id = inscripcionDe(jugador, "PENDIENTE_PAGO");
-        llenarElCupo(2);
-
-        assertThat(inscripcionService.reabrir(jugador, id).estado()).isEqualTo(EstadoInscripcion.BORRADOR);
     }
 
     // --- reglas de la base --------------------------------------------------
@@ -861,17 +383,6 @@ class InscripcionServiceIntegracionTest {
 
     private int movimientosDe(long inscripcionId) {
         return jdbc.queryForObject("SELECT count(*) FROM movimiento WHERE inscripcion_id = ?", Integer.class, inscripcionId);
-    }
-
-    private long torneoPorEquipos() {
-        return jdbc.queryForObject("""
-                INSERT INTO torneo (organizador_id, nombre, reglamento_url, disciplina, formato, modalidad,
-                                    tipo_participante, cupo_maximo, cupo_minimo, tamanio_equipo, nomina_maxima,
-                                    valor_inscripcion, pct_pozo_competidores, pct_premio_rifa, cierre_inscripcion_en, fecha_inicio, estado)
-                VALUES (?, 'Torneo', 'https://r', 'Futbol', 'ELIMINACION_DIRECTA', 'PRESENCIAL', 'EQUIPO', 8, 2, 5, 8,
-                        1000, 50, 10, now() + interval '1 day', now() + interval '7 days', 'INSCRIPCION_ABIERTA')
-                RETURNING id
-                """, Long.class, organizador);
     }
 
     private long torneoIndividualGratis() {

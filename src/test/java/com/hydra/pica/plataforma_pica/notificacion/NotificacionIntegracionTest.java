@@ -1,9 +1,7 @@
 package com.hydra.pica.plataforma_pica.notificacion;
 
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -86,19 +84,6 @@ class NotificacionIntegracionTest {
     }
 
     @Test
-    @DisplayName("si el correo falla la notificación queda igual en el centro")
-    void siElCorreoFallaQuedaIgual() throws Exception {
-        Usuario ana = usuario();
-        doThrow(new IllegalStateException("SMTP caído")).when(emailService).enviarAviso(anyString(), anyString(), anyString());
-
-        notificacionService.notificar(ana.getId(), TipoNotificacion.CRUCE_INICIADO, "Empezó tu cruce", "A jugar", null, null);
-
-        pedir(get("/api/v1/me/notificaciones"), ana)
-                .andExpect(jsonPath("$.content[0].titulo").value("Empezó tu cruce"))
-                .andExpect(jsonPath("$.content[0].datos").isEmpty());
-    }
-
-    @Test
     @DisplayName("cada uno ve solo las suyas, de la más nueva a la más vieja, y el contador sale de las no leídas")
     void listarSoloLasPropias() throws Exception {
         Usuario ana = usuario();
@@ -166,14 +151,6 @@ class NotificacionIntegracionTest {
                 .andExpect(jsonPath("$.page.totalElements").value(0));
         pedir(get("/api/v1/me/notificaciones").param("leida", "false"), beto)
                 .andExpect(jsonPath("$.page.totalElements").value(1));
-    }
-
-    @Test
-    @DisplayName("sin sesión las tres operaciones responden 401")
-    void sinSesion() throws Exception {
-        mockMvc.perform(get("/api/v1/me/notificaciones")).andExpect(status().isUnauthorized());
-        mockMvc.perform(post("/api/v1/me/notificaciones/1/leida")).andExpect(status().isUnauthorized());
-        mockMvc.perform(post("/api/v1/me/notificaciones/leidas")).andExpect(status().isUnauthorized());
     }
 
     private void notificar(Usuario usuario, String titulo) {

@@ -1,8 +1,6 @@
 package com.hydra.pica.plataforma_pica.rifa.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.assertj.core.api.Assertions.within;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -10,8 +8,6 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 
 import com.hydra.pica.plataforma_pica.TestcontainersConfiguration;
-import com.hydra.pica.plataforma_pica.common.error.ApiException;
-import com.hydra.pica.plataforma_pica.common.error.CodigoError;
 import com.hydra.pica.plataforma_pica.rifa.domain.EstadoRifa;
 import com.hydra.pica.plataforma_pica.rifa.dto.PremioRifaRequest;
 import com.hydra.pica.plataforma_pica.rifa.dto.RifaDetalle;
@@ -25,21 +21,19 @@ import com.hydra.pica.plataforma_pica.user.domain.Usuario;
 import com.hydra.pica.plataforma_pica.user.repository.PersonaRepository;
 import com.hydra.pica.plataforma_pica.user.repository.UsuarioRepository;
 import jakarta.persistence.EntityManager;
-import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
-import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
  * El ticket digital (PICA-224) contra Postgres, con las pruebas de aceptación de HU-404. La rifa sale a la venta con
- * los gastos administrativos de V26 (10 %). Cada test hace rollback al terminar.
+ * los gastos administrativos de V26 (10 %). Quién lo ve y cómo se arma están en TicketServiceTest y TicketDetalleTest.
+ * Cada test hace rollback al terminar.
  */
 @SpringBootTest
 @ActiveProfiles("dev")
@@ -75,14 +69,6 @@ class TicketServiceIntegracionTest {
     // --- pruebas de aceptación de HU-404 --------------------------------------------------------------
 
     @Test
-    void unaVentaNoConfirmadaNoTieneTicket() {
-        ventaRifaService.reservar(comprador, rifa, List.of(3, 4));
-
-        assertThat(ticketService.misTickets(comprador)).isEmpty();
-        assertThatNoEncontrado(() -> ticketService.detalle(comprador, 999_999L));
-    }
-
-    @Test
     void alConfirmarLaVentaElTicketSeGeneraConLaNumeracionYElComprobante() {
         VentaRifaResultado compra = comprar(List.of(9, 5));
 
@@ -101,42 +87,6 @@ class TicketServiceIntegracionTest {
         assertThat(ticket.ventanaReclamoAbierta()).isFalse();
     }
 
-    @Test
-    void elTicketDescargadoCoincideConLaCompra() {
-        VentaRifaResultado compra = comprar(List.of(12));
-
-        TicketDetalle ticket = ticketService.detalle(comprador, compra.ticketId());
-
-        assertThat(ticket.id()).isEqualTo(compra.ticketId());
-        assertThat(ticket.codigo()).isEqualTo(compra.ticketCodigo());
-        assertThat(ticket.numeros()).isEqualTo(compra.numeros());
-        assertThat(ticket.monto()).isEqualByComparingTo(compra.monto());
-        assertThat(ticket.comision()).isEqualByComparingTo(compra.gastosAdministrativos());
-        assertThat(ticket.monto().add(ticket.comision())).isEqualByComparingTo(compra.total());
-        // la base guarda microsegundos
-        assertThat(ticket.creadoEn()).isCloseTo(compra.compradoEn(), within(1, ChronoUnit.MILLIS));
-    }
-
-    // --- quién lo ve --------------------------------------------------------------------------------
-
-    @Test
-    void elTicketDeOtroNoExiste() {
-        VentaRifaResultado compra = comprar(List.of(20));
-
-        assertThatNoEncontrado(() -> ticketService.detalle(otro, compra.ticketId()));
-    }
-
-    @Test
-    @WithMockUser(authorities = "RIFA_ADMINISTRAR")
-    void unAdministradorVeElTicketDeCualquiera() {
-        VentaRifaResultado compra = comprar(List.of(21));
-
-        TicketDetalle ticket = ticketService.detalle(otro, compra.ticketId());
-
-        assertThat(ticket.compradorId()).isEqualTo(comprador);
-        assertThat(ticket.esComprador()).isFalse();
-    }
-
     // --- mis tickets --------------------------------------------------------------------------------
 
     @Test
@@ -148,19 +98,6 @@ class TicketServiceIntegracionTest {
 
         assertThat(ticketService.misTickets(comprador)).extracting(TicketDetalle::id)
                 .containsExactly(segunda.ticketId(), primera.ticketId());
-    }
-
-    // --- la ventana de reclamo (HU-506) ------------------------------------------------------------
-
-    @Test
-    void laVentanaDeReclamoQuedaAbiertaLas48HorasDespuesDelSorteo() {
-        VentaRifaResultado compra = comprar(List.of(50));
-
-        sorteadaHace(47);
-        assertThat(ticketService.detalle(comprador, compra.ticketId()).ventanaReclamoAbierta()).isTrue();
-
-        sorteadaHace(49);
-        assertThat(ticketService.detalle(comprador, compra.ticketId()).ventanaReclamoAbierta()).isFalse();
     }
 
     // --- ayudas -------------------------------------------------------------------------------------
@@ -183,20 +120,6 @@ class TicketServiceIntegracionTest {
         jdbc.update("UPDATE rifa SET venta_desde = now() - interval '1 hour' WHERE id = ?", creada.id());
         entityManager.clear();
         return creada.id();
-    }
-
-    /** Todavía no hay sorteo de rifas (PICA-265): se marca a mano con el momento en que se obtuvo la semilla. */
-    private void sorteadaHace(int horas) {
-        jdbc.update("UPDATE rifa SET estado = 'SORTEADA', semilla_obtenida_en = now() - make_interval(hours => ?) "
-                + "WHERE id = ?", horas, rifa);
-        entityManager.clear();
-    }
-
-    private static void assertThatNoEncontrado(ThrowingCallable llamada) {
-        assertThatThrownBy(llamada).isInstanceOfSatisfying(ApiException.class, e -> {
-            assertThat(e.getStatus()).isEqualTo(HttpStatus.NOT_FOUND);
-            assertThat(e.getCodigo()).isEqualTo(CodigoError.TICKET_NO_ENCONTRADO);
-        });
     }
 
     private Usuario usuario(String nombre) {

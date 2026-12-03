@@ -5,6 +5,7 @@ import java.util.Optional;
 
 import com.hydra.pica.plataforma_pica.common.error.CodigoError;
 import com.hydra.pica.plataforma_pica.common.error.NoEncontradoException;
+import com.hydra.pica.plataforma_pica.partido.domain.DefinicionEmpate;
 import com.hydra.pica.plataforma_pica.partido.domain.EstadoPartido;
 import com.hydra.pica.plataforma_pica.partido.domain.Juega;
 import com.hydra.pica.plataforma_pica.partido.domain.Lado;
@@ -76,7 +77,8 @@ public class PartidoService {
                 partido.getObjecionVenceEn(), Partidos.deCapitan(lados, usuarioId).map(Juega::getLado).orElse(null),
                 objecion(partido, lados),
                 partido.getEstado() == EstadoPartido.OBJETADO && puedeResolver(partido, usuarioId),
-                puedeSancionar(partido.getTorneo(), usuarioId));
+                puedeSancionar(partido.getTorneo(), usuarioId),
+                DefinicionEmpate.de(partido.getTorneo().getDisciplina()));
     }
 
     /** El organizador o un árbitro aceptado del torneo con permiso para resolver objeciones. */

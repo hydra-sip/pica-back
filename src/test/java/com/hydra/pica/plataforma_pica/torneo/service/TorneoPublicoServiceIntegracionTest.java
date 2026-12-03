@@ -1,7 +1,6 @@
 package com.hydra.pica.plataforma_pica.torneo.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -9,8 +8,6 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 
 import com.hydra.pica.plataforma_pica.TestcontainersConfiguration;
-import com.hydra.pica.plataforma_pica.common.error.CodigoError;
-import com.hydra.pica.plataforma_pica.common.error.NoEncontradoException;
 import com.hydra.pica.plataforma_pica.inscripcion.domain.EstadoInscripcion;
 import com.hydra.pica.plataforma_pica.inscripcion.domain.Inscripcion;
 import com.hydra.pica.plataforma_pica.inscripcion.repository.InscripcionRepository;
@@ -295,35 +292,6 @@ class TorneoPublicoServiceIntegracionTest {
         // individual: sin nómina
         assertThat(detalle.tamanioEquipo()).isNull();
         assertThat(detalle.nominaMaxima()).isNull();
-    }
-
-    @Test
-    @DisplayName("detallePublico: en un torneo por equipos trae el mínimo y el máximo de la nómina (CE4-4)")
-    void detallePorEquiposTraeLaNominaMaxima() {
-        Torneo torneo = crearTorneo("t-equipos", "Torneo Equipos", "Fútbol 5", EstadoTorneo.INSCRIPCION_ABIERTA, null);
-        torneo.setTipoParticipante(TipoParticipante.EQUIPO);
-        torneo.setTamanioEquipo(5);
-        torneo.setNominaMaxima(8);
-        torneoRepository.save(torneo);
-
-        TorneoDetalle detalle = torneoPublicoService.detallePublico("t-equipos");
-
-        assertThat(detalle.tamanioEquipo()).isEqualTo(5);
-        assertThat(detalle.nominaMaxima()).isEqualTo(8);
-    }
-
-    @Test
-    @DisplayName("detallePublico: arroja 404 TORNEO_NO_ENCONTRADO si está en BORRADOR o no existe")
-    void detalleBorradorONoExistenteDa404() {
-        crearTorneo("t-borrador-slug", "Borrador", "Tenis", EstadoTorneo.BORRADOR, null);
-
-        assertThatThrownBy(() -> torneoPublicoService.detallePublico("t-borrador-slug"))
-                .isInstanceOf(NoEncontradoException.class)
-                .satisfies(e -> assertThat(((NoEncontradoException) e).getCodigo()).isEqualTo(CodigoError.TORNEO_NO_ENCONTRADO));
-
-        assertThatThrownBy(() -> torneoPublicoService.detallePublico("slug-inexistente"))
-                .isInstanceOf(NoEncontradoException.class)
-                .satisfies(e -> assertThat(((NoEncontradoException) e).getCodigo()).isEqualTo(CodigoError.TORNEO_NO_ENCONTRADO));
     }
 
     private Page<TorneoResumen> listar(String q, String disciplina, Modalidad modalidad, EstadoTorneo estado) {

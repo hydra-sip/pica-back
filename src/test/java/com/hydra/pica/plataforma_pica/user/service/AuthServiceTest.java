@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.Duration;
@@ -302,6 +303,95 @@ class AuthServiceTest {
         assertThatThrownBy(() -> authService.refresh("refresh-old", "browser"))
                 .extracting("codigo").isEqualTo(CodigoError.REFRESH_INVALIDO);
         verify(refreshTokenRepository, never()).save(any(RefreshToken.class));
+    }
+
+    // --- login con Google ----------------------------------------------------------
+
+    @Test
+    void unUsuarioNuevoDeGoogleConElEmailVerificadoSeCreaDesdeGoogle() {
+        when(usuarioRepository.findByGoogleSub("sub-google-1001")).thenReturn(Optional.empty());
+        when(usuarioRepository.findByEmailIgnoreCase("nuevo.google@example.com")).thenReturn(Optional.empty());
+        when(usuarioService.crear(NuevoUsuario.desdeGoogle("nuevo.google@example.com", "sub-google-1001", "Carlos",
+                "Gómez"))).thenReturn(usuario);
+
+        Usuario creado = authService.procesarLoginGoogle("sub-google-1001", "nuevo.google@example.com", true,
+                "Carlos", "Gómez");
+
+        assertThat(creado).isSameAs(usuario);
+        verify(usuarioRepository, never()).save(any(Usuario.class));
+    }
+
+    @Test
+    void vinculaUsuarioExistentePorEmail() {
+        usuario.setEstado(EstadoUsuario.PENDIENTE_VERIFICACION);
+        usuario.setEmailVerificado(false);
+        when(usuarioRepository.findByGoogleSub("sub-google-2002")).thenReturn(Optional.empty());
+        when(usuarioRepository.findByEmailIgnoreCase("juan@example.com")).thenReturn(Optional.of(usuario));
+        when(usuarioRepository.save(usuario)).thenReturn(usuario);
+
+        Usuario vinculado = authService.procesarLoginGoogle("sub-google-2002", "juan@example.com", true, "Juan", "Pérez");
+
+        assertThat(vinculado).isSameAs(usuario);
+        assertThat(vinculado.getGoogleSub()).isEqualTo("sub-google-2002");
+        assertThat(vinculado.isEmailVerificado()).isTrue();
+        assertThat(vinculado.getEstado()).isEqualTo(EstadoUsuario.ACTIVO);
+        verifyNoInteractions(usuarioService);
+    }
+
+    @Test
+    void mailNoVerificadoNoVinculaNiCrea() {
+        when(usuarioRepository.findByGoogleSub("sub-google-3003")).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> authService.procesarLoginGoogle("sub-google-3003", "juan@example.com", false,
+                "Juan", "Pérez"))
+                .isInstanceOfSatisfying(ApiException.class, e -> {
+                    assertThat(e.getStatus()).isEqualTo(HttpStatus.FORBIDDEN);
+                    assertThat(e.getCodigo()).isEqualTo(CodigoError.EMAIL_NO_VERIFICADO);
+                });
+        verify(usuarioRepository, never()).save(any(Usuario.class));
+        verifyNoInteractions(usuarioService);
+    }
+
+    @Test
+    void otraCuentaDeGoogleNoEntra() {
+        usuario.setGoogleSub("sub-google-4004");
+        when(usuarioRepository.findByGoogleSub("sub-google-otra")).thenReturn(Optional.empty());
+        when(usuarioRepository.findByEmailIgnoreCase("juan@example.com")).thenReturn(Optional.of(usuario));
+
+        assertThatThrownBy(() -> authService.procesarLoginGoogle("sub-google-otra", "juan@example.com", true,
+                "Juan", "Pérez"))
+                .isInstanceOfSatisfying(ApiException.class, e -> {
+                    assertThat(e.getStatus()).isEqualTo(HttpStatus.UNAUTHORIZED);
+                    assertThat(e.getCodigo()).isEqualTo(CodigoError.CREDENCIALES_INVALIDAS);
+                });
+        assertThat(usuario.getGoogleSub()).isEqualTo("sub-google-4004");
+    }
+
+    @Test
+    void usuarioBloqueadoNoCanjea() {
+        usuario.setEstado(EstadoUsuario.BLOQUEADO);
+        when(oAuthCodeStore.consumirCodigo("codigo")).thenReturn(42L);
+        when(usuarioRepository.findById(42L)).thenReturn(Optional.of(usuario));
+        when(bloqueoService.levantarSiVencio(usuario)).thenReturn(false);
+
+        assertThatThrownBy(() -> authService.canjearCodigoOAuth("codigo", "browser"))
+                .isInstanceOfSatisfying(ApiException.class, e -> {
+                    assertThat(e.getStatus()).isEqualTo(HttpStatus.FORBIDDEN);
+                    assertThat(e.getCodigo()).isEqualTo(CodigoError.USUARIO_BLOQUEADO);
+                });
+        verify(refreshTokenRepository, never()).save(any(RefreshToken.class));
+    }
+
+    @Test
+    void canjeCodigoInvalido() {
+        when(oAuthCodeStore.consumirCodigo("codigo-fantasma-123")).thenReturn(null);
+
+        assertThatThrownBy(() -> authService.canjearCodigoOAuth("codigo-fantasma-123", "browser"))
+                .isInstanceOfSatisfying(ApiException.class, e -> {
+                    assertThat(e.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+                    assertThat(e.getCodigo()).isEqualTo(CodigoError.CODIGO_INVALIDO);
+                });
+        verifyNoInteractions(usuarioRepository);
     }
 
     private RefreshToken token(Instant expiraEn) {

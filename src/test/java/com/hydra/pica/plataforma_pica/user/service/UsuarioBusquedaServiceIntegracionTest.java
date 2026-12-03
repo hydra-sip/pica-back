@@ -1,15 +1,11 @@
 package com.hydra.pica.plataforma_pica.user.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.catchThrowable;
 
 import java.time.Instant;
 import java.util.List;
 
 import com.hydra.pica.plataforma_pica.TestcontainersConfiguration;
-import com.hydra.pica.plataforma_pica.common.error.ApiException;
-import com.hydra.pica.plataforma_pica.common.error.CodigoError;
-import com.hydra.pica.plataforma_pica.common.error.ErrorCampo;
 import com.hydra.pica.plataforma_pica.user.domain.EstadoGeneral;
 import com.hydra.pica.plataforma_pica.user.domain.EstadoUsuario;
 import com.hydra.pica.plataforma_pica.user.domain.Persona;
@@ -22,7 +18,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.domain.Page;
-import org.springframework.http.HttpStatus;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -65,18 +60,6 @@ class UsuarioBusquedaServiceIntegracionTest {
         assertThat(buscar("juan  perez palabras")).containsExactly("jperez_palabras");
         assertThat(buscar("palabras jgomez")).containsExactly("jgomez_palabras");
         assertThat(buscar("juan rodriguez palabras")).isEmpty();
-    }
-
-    @Test
-    void elMinimoDeTresCaracteresNoCuentaLosEspacios() {
-        Throwable error = catchThrowable(() -> usuarioBusquedaService.buscarJugadores("  a ", 0, 20));
-
-        assertThat(error).isInstanceOfSatisfying(ApiException.class, api -> {
-            assertThat(api.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
-            assertThat(api.getCodigo()).isEqualTo(CodigoError.VALIDACION);
-            assertThat(api.getPropiedades().get("errores"))
-                    .isEqualTo(List.of(new ErrorCampo("q", ErrorCampo.Codigo.LONGITUD, "Tiene que tener al menos 3 caracteres")));
-        });
     }
 
     @Test

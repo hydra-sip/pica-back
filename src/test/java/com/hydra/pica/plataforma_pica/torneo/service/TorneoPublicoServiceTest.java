@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -14,6 +15,8 @@ import java.util.List;
 import java.util.Optional;
 
 import com.hydra.pica.plataforma_pica.billetera.repository.CustodiaRepository;
+import com.hydra.pica.plataforma_pica.billetera.domain.Custodia;
+import com.hydra.pica.plataforma_pica.billetera.domain.EstadoCustodia;
 import com.hydra.pica.plataforma_pica.common.error.CodigoError;
 import com.hydra.pica.plataforma_pica.common.error.NoEncontradoException;
 import com.hydra.pica.plataforma_pica.control.service.BloqueoService;
@@ -37,6 +40,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.Spy;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -77,6 +82,8 @@ class TorneoPublicoServiceTest {
 
     @InjectMocks
     private TorneoPublicoService service;
+
+    private static final Instant LIBERADA_EN = Instant.parse("2026-11-20T18:30:00Z");
 
     private Torneo torneo;
     private Usuario organizador;
@@ -205,5 +212,117 @@ class TorneoPublicoServiceTest {
         assertThatThrownBy(() -> service.detallePublico("no-existe"))
                 .isInstanceOf(NoEncontradoException.class)
                 .satisfies(e -> assertThat(((NoEncontradoException) e).getCodigo()).isEqualTo(CodigoError.TORNEO_NO_ENCONTRADO));
+    }
+
+    @Test
+    @DisplayName("detallePublico: en un torneo por equipos trae el mínimo y el máximo de la nómina (CE4-4)")
+    void detallePorEquiposTraeLaNominaMaxima() {
+        torneo.setTamanioEquipo(5);
+        torneo.setNominaMaxima(8);
+        when(torneoRepository.findBySlugAndEliminadoEnIsNull("copa-verano")).thenReturn(Optional.of(torneo));
+        when(gastoRepository.totalDelTorneo(any())).thenReturn(BigDecimal.ZERO);
+
+        TorneoDetalle detalle = service.detallePublico("copa-verano");
+
+        assertThat(detalle.tamanioEquipo()).isEqualTo(5);
+        assertThat(detalle.nominaMaxima()).isEqualTo(8);
+    }
+
+    @Test
+    @DisplayName("detallePublico: con la cancelación en revisión muestra el estado sin el motivo (HU-605)")
+    void laFichaPublicaMuestraElEstadoSinElMotivo() {
+        torneo.setEstado(EstadoTorneo.CANCELACION_EN_REVISION);
+        torneo.setMotivoCancelacion("Se inundó la cancha");
+        when(torneoRepository.findBySlugAndEliminadoEnIsNull("copa-verano")).thenReturn(Optional.of(torneo));
+        when(gastoRepository.totalDelTorneo(any())).thenReturn(BigDecimal.ZERO);
+
+        TorneoDetalle detalle = service.detallePublico("copa-verano");
+
+        assertThat(detalle.estado()).isEqualTo(EstadoTorneo.CANCELACION_EN_REVISION);
+        assertThat(detalle.toString()).doesNotContain("Se inundó la cancha");
+    }
+
+    // --- la inscripción suspendida (HU-703) ---------------------------------------------------------
+
+    @Test
+    void conLaInscripcionAbiertaYElOrganizadorBloqueadoLaInscripcionQuedaSuspendida() {
+        conFichaPublica();
+        when(bloqueoService.estaBloqueado(organizador)).thenReturn(true);
+
+        TorneoDetalle detalle = service.detallePublico("copa-verano");
+
+        assertThat(detalle.inscripcionSuspendida()).isTrue();
+    }
+
+    @Test
+    void conElOrganizadorSinBloquearLaInscripcionNoEstaSuspendida() {
+        conFichaPublica();
+        when(bloqueoService.estaBloqueado(organizador)).thenReturn(false);
+
+        TorneoDetalle detalle = service.detallePublico("copa-verano");
+
+        assertThat(detalle.inscripcionSuspendida()).isFalse();
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = EstadoTorneo.class, mode = EnumSource.Mode.EXCLUDE, names = {"INSCRIPCION_ABIERTA", "BORRADOR"})
+    void conLaInscripcionCerradaNoEstaSuspendidaNiSeMiraElBloqueo(EstadoTorneo estado) {
+        torneo.setEstado(estado);
+        conFichaPublica();
+
+        TorneoDetalle detalle = service.detallePublico("copa-verano");
+
+        assertThat(detalle.inscripcionSuspendida()).isFalse();
+        verifyNoInteractions(bloqueoService);
+    }
+
+    // --- la liquidación (HU-606) --------------------------------------------------------------------
+
+    @Test
+    void sinCustodiaNoHayFechaDeLiquidacion() {
+        conFichaPublica();
+        when(custodiaRepository.findByTorneoId(any())).thenReturn(Optional.empty());
+
+        TorneoDetalle detalle = service.detallePublico("copa-verano");
+
+        assertThat(detalle.liquidadoEn()).isNull();
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = EstadoCustodia.class, names = {"RETENIDA", "REINTEGRADA"})
+    void conLaCustodiaSinLiberarNoHayFechaDeLiquidacion(EstadoCustodia estado) {
+        torneo.setEstado(EstadoTorneo.FINALIZADO);
+        conFichaPublica();
+        when(custodiaRepository.findByTorneoId(any())).thenReturn(Optional.of(custodia(estado)));
+
+        TorneoDetalle detalle = service.detallePublico("copa-verano");
+
+        assertThat(detalle.liquidadoEn()).isNull();
+    }
+
+    @Test
+    void conLaCustodiaLiberadaLaFechaDeLiquidacionEsLaDeLaLiberacion() {
+        torneo.setEstado(EstadoTorneo.FINALIZADO);
+        conFichaPublica();
+        when(custodiaRepository.findByTorneoId(any())).thenReturn(Optional.of(custodia(EstadoCustodia.LIBERADA)));
+
+        TorneoDetalle detalle = service.detallePublico("copa-verano");
+
+        assertThat(detalle.liquidadoEn()).isEqualTo(LIBERADA_EN);
+    }
+
+    // --- ayudas -------------------------------------------------------------------------------------
+
+    private void conFichaPublica() {
+        when(torneoRepository.findBySlugAndEliminadoEnIsNull("copa-verano")).thenReturn(Optional.of(torneo));
+        when(gastoRepository.totalDelTorneo(any())).thenReturn(BigDecimal.ZERO);
+    }
+
+    private Custodia custodia(EstadoCustodia estado) {
+        Custodia custodia = new Custodia();
+        custodia.setTorneo(torneo);
+        custodia.setEstado(estado);
+        custodia.setLiberadaEn(LIBERADA_EN);
+        return custodia;
     }
 }

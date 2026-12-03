@@ -2,7 +2,6 @@ package com.hydra.pica.plataforma_pica.rifa.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doAnswer;
 
@@ -151,82 +150,6 @@ class SorteoRifaIntegracionTest {
         assertThat(sorteo.premios()).extracting(GanadorRifa::numeroGanador).containsExactlyElementsOf(ganadores);
     }
 
-    // --- CR-06: nadie gana dos veces -----------------------------------------------------------------
-
-    @Test
-    void laListaSelladaLlevaElCompradorAnonimoDeCadaNumero() {
-        cerrarConElSorteoVencido();
-
-        // C1 es quien compró el número más bajo (3 y 12), C2 el siguiente (25, 40 y 77)
-        assertThat(rifaPublicaService.listaSellada(rifa)).extracting(LineaListaSellada::numero,
-                LineaListaSellada::comprador).containsExactly(tuple(3, "C1"), tuple(12, "C1"), tuple(25, "C2"),
-                tuple(40, "C2"), tuple(77, "C2"));
-        assertThat(jdbc.queryForObject("SELECT version_sorteo FROM rifa WHERE id = ?", Integer.class, rifa))
-                .isEqualTo(2);
-    }
-
-    @Test
-    void unCompradorConVariosNumerosGanaUnSoloPremioYSiNoAlcanzanLosCompradoresElPremioQuedaSinGanador() {
-        rifa = enVenta(List.of(new PremioRifaRequest(new BigDecimal("50"), null),
-                new PremioRifaRequest(new BigDecimal("30"), null), new PremioRifaRequest(new BigDecimal("20"), null)));
-        comprar(comprador, List.of(3, 12, 40, 58, 77, 91));
-        comprar(otro, List.of(25));
-        cerrarConElSorteoVencido();
-
-        RifaDetalle sorteada = sorteoRifaService.sortear(organizador, rifa);
-
-        List<Integer> numeros = sorteada.premios().stream().map(PremioRifaDetalle::numeroGanador).toList();
-        assertThat(numeros.subList(0, 2)).extracting(this::compradorDe)
-                .containsExactlyInAnyOrder("comprador_sorteo", "otro_sorteo");
-        assertThat(numeros.get(2)).isNull();
-    }
-
-    @Test
-    void unaRifaSelladaAntesDelCambioSeSorteaComoAntes() {
-        cerrarConElSorteoVencido();
-        // como las que ya estaban selladas al migrar (V52)
-        jdbc.update("UPDATE rifa SET version_sorteo = 1 WHERE id = ?", rifa);
-        entityManager.clear();
-
-        sorteoRifaService.sortear(organizador, rifa);
-        entityManager.flush();
-        entityManager.clear();
-
-        SorteoRifaDetalle sorteo = rifaPublicaService.sorteo(rifa);
-        List<Integer> orden = SorteoRifa.orden(sorteo.semilla(), List.of(3, 12, 25, 40, 77));
-        assertThat(sorteo.versionSorteo()).isEqualTo(1);
-        assertThat(sorteo.premios()).extracting(GanadorRifa::numeroGanador).containsExactly(orden.get(0), orden.get(1));
-        assertThat(sorteo.lista()).extracting(LineaListaSellada::comprador).containsOnlyNulls();
-    }
-
-    // --- pruebas de aceptación de HU-503 --------------------------------------------------------------
-
-    @Test
-    void laSemillaEsLaDeDrandEnLaRondaVigenteEnLaFechaDelSorteo() {
-        cerrarConElSorteoVencido();
-        sorteoRifaService.sortear(organizador, rifa);
-        entityManager.flush();
-        entityManager.clear();
-
-        SorteoRifaDetalle sorteo = rifaPublicaService.sorteo(rifa);
-
-        long ronda = drand.ronda(sorteo.fechaSorteo());
-        assertThat(sorteo.semillaRonda()).isEqualTo(ronda);
-        assertThat(sorteo.semilla()).isEqualTo(SelloTorneo.sha256("ronda:" + ronda));
-        assertThat(sorteo.semillaFirma()).isEqualTo("firma");
-        assertThat(sorteo.semillaUrl()).isEqualTo(
-                "https://api.drand.sh/52db9ba70e0cc0f6eaf7803dd07447a1f5477735fd3f661792ba94600c84e971/public/" + ronda);
-    }
-
-    @Test
-    void sinUnaSemillaVerificadaNoSeSortea() {
-        cerrarConElSorteoVencido();
-        jdbc.update("UPDATE rifa SET compromiso_hash = NULL, compromiso_publicado_en = NULL WHERE id = ?", rifa);
-        entityManager.clear();
-
-        assertThatConflicto(() -> sorteoRifaService.sortear(organizador, rifa), CodigoError.COMPROMISO_NO_PUBLICADO);
-    }
-
     // --- sorteo a mano --------------------------------------------------------------------------------
 
     @Test
@@ -307,15 +230,6 @@ class SorteoRifaIntegracionTest {
     // --- lo que se ve del sorteo ----------------------------------------------------------------------
 
     @Test
-    void antesDelSorteoNoHayDatosDelSorteoNiFiguraEntreLasSorteadas() {
-        cierreVentaService.cerrar(organizador, rifa);
-
-        assertThatConflicto(() -> rifaPublicaService.sorteo(rifa), CodigoError.RIFA_NO_SORTEADA);
-        assertThat(rifaPublicaService.listarSorteadas(org.springframework.data.domain.Pageable.ofSize(50)).getContent())
-                .noneMatch(r -> r.id().equals(rifa));
-    }
-
-    @Test
     void elTicketDiceQuePremioGanoYLaRifaFiguraEntreLasSorteadas() {
         cerrarConElSorteoVencido();
         RifaDetalle sorteada = sorteoRifaService.sortear(organizador, rifa);
@@ -328,18 +242,6 @@ class SorteoRifaIntegracionTest {
         assertThat(ticket.premiosGanados()).extracting(PremioRifaDetalle::puesto).contains(1);
         assertThat(rifaPublicaService.listarSorteadas(org.springframework.data.domain.Pageable.ofSize(50)).getContent())
                 .anyMatch(r -> r.id().equals(rifa));
-    }
-
-    @Test
-    void conMasPremiosQueVendidosLosQueSobranQuedanSinGanador() {
-        rifa = enVenta(List.of(new PremioRifaRequest(new BigDecimal("50"), null),
-                new PremioRifaRequest(new BigDecimal("30"), null), new PremioRifaRequest(new BigDecimal("20"), null)));
-        comprar(comprador, List.of(9));
-        cerrarConElSorteoVencido();
-
-        RifaDetalle sorteada = sorteoRifaService.sortear(organizador, rifa);
-
-        assertThat(sorteada.premios()).extracting(PremioRifaDetalle::numeroGanador).containsExactly(9, null, null);
     }
 
     // --- ayudas -------------------------------------------------------------------------------------

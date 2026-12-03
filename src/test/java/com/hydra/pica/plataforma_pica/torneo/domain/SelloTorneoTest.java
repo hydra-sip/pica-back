@@ -3,6 +3,7 @@ package com.hydra.pica.plataforma_pica.torneo.domain;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -50,6 +51,20 @@ class SelloTorneoTest {
     void laLineaDeUnEquipoSinRepartoConservaElFormatoDeAntesYLasIndividualesNoCambian() {
         assertThat(SelloTorneo.lineaDeEquipo(32L, 4L, List.of(12L, 7L, 9L))).isEqualTo("32;E;4;7,9,12");
         assertThat(SelloTorneo.lineaIndividual(31L, 7L)).isEqualTo("31;U;7");
+    }
+
+    @Test
+    void sinConfirmadasLaListaSellaElTextoVacio() {
+        String sello = SelloTorneo.lista(List.of());
+
+        assertThat(sello).isEqualTo("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+    }
+
+    @Test
+    void elSelloDeUnArchivoEsElSha256DeSusBytes() {
+        String sello = SelloTorneo.sha256("abc".getBytes(StandardCharsets.US_ASCII));
+
+        assertThat(sello).isEqualTo("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     }
 
     private static Torneo torneo() {

@@ -19,17 +19,12 @@ import com.hydra.pica.plataforma_pica.inscripcion.repository.InscripcionReposito
 import com.hydra.pica.plataforma_pica.partido.domain.EstadoPartido;
 import com.hydra.pica.plataforma_pica.partido.dto.BracketTorneo;
 import com.hydra.pica.plataforma_pica.partido.dto.PartidoBracket;
-import com.hydra.pica.plataforma_pica.partido.dto.RondaBracket;
-import com.hydra.pica.plataforma_pica.torneo.domain.ArbitroDesignado;
-import com.hydra.pica.plataforma_pica.torneo.domain.ArbitroDesignadoId;
-import com.hydra.pica.plataforma_pica.torneo.domain.EstadoDesignacion;
 import com.hydra.pica.plataforma_pica.torneo.domain.EstadoTorneo;
 import com.hydra.pica.plataforma_pica.torneo.domain.Modalidad;
 import com.hydra.pica.plataforma_pica.torneo.domain.PermisoArbitro;
 import com.hydra.pica.plataforma_pica.torneo.domain.TipoParticipante;
 import com.hydra.pica.plataforma_pica.torneo.dto.DesignarArbitroRequest;
 import com.hydra.pica.plataforma_pica.torneo.dto.InformacionTorneoRequest;
-import com.hydra.pica.plataforma_pica.torneo.repository.ArbitroDesignadoRepository;
 import com.hydra.pica.plataforma_pica.torneo.repository.TorneoRepository;
 import com.hydra.pica.plataforma_pica.torneo.service.ArbitrosTorneoService;
 import com.hydra.pica.plataforma_pica.torneo.service.TorneoService;
@@ -53,8 +48,8 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Generar y regenerar el bracket (HU-207, PICA-215) contra Postgres: una prueba por criterio de aceptación, más
- * árbitros y regenerar. Cada test hace rollback al terminar.
+ * Generar y regenerar el bracket (HU-207, PICA-215) contra Postgres: el sorteo guardado, los árbitros y regenerar.
+ * Cuándo no se genera ni se regenera está en {@link BracketServiceTest}. Cada test hace rollback al terminar.
  */
 @SpringBootTest
 @ActiveProfiles("dev")
@@ -69,7 +64,6 @@ class BracketServiceIntegracionTest {
     @Autowired private TorneoService torneoService;
     @Autowired private ArbitrosTorneoService arbitrosService;
     @Autowired private TorneoRepository torneoRepository;
-    @Autowired private ArbitroDesignadoRepository arbitroRepository;
     @Autowired private InscripcionRepository inscripcionRepository;
     @Autowired private UsuarioRepository usuarioRepository;
     @Autowired private PersonaRepository personaRepository;
@@ -99,30 +93,12 @@ class BracketServiceIntegracionTest {
     // --- criterios de aceptación ----------------------------------------------
 
     @Test
-    void conLaInscripcionAbiertaNoSeGenera() {
-        inscribir(4);
-        estado(EstadoTorneo.INSCRIPCION_ABIERTA);
-
-        assertThatThrownBy(() -> bracketService.generar(organizador, torneo))
-                .extracting("codigo").isEqualTo(CodigoError.INSCRIPCION_NO_CERRADA);
-    }
-
-    @Test
     void conMenosDeDosConfirmadosNoSeGenera() {
         inscribir(1);
         inscribir(1, EstadoInscripcion.PENDIENTE_PAGO);
 
         assertThatThrownBy(() -> bracketService.generar(organizador, torneo))
                 .extracting("codigo").isEqualTo(CodigoError.PARTICIPANTES_INSUFICIENTES);
-    }
-
-    @Test
-    void unaSegundaVezNoSeGenera() {
-        inscribir(4);
-        bracketService.generar(organizador, torneo);
-
-        assertThatThrownBy(() -> bracketService.generar(organizador, torneo))
-                .extracting("codigo").isEqualTo(CodigoError.BRACKET_YA_GENERADO);
     }
 
     @Test
@@ -145,20 +121,6 @@ class BracketServiceIntegracionTest {
     }
 
     @Test
-    void conOchoNoHayByeYEstanTodasLasRondas() {
-        inscribir(8);
-
-        BracketTorneo bracket = bracketService.generar(organizador, torneo);
-
-        assertThat(bracket.rondas()).extracting(RondaBracket::nombre)
-                .containsExactly("Cuartos de final", "Semifinal", "Final");
-        assertThat(bracket.rondas()).extracting(r -> r.partidos().size()).containsExactly(4, 2, 1);
-        assertThat(bracket.rondas().get(0).partidos()).noneMatch(PartidoBracket::bye);
-        // las rondas siguientes esperan a que avance la llave
-        assertThat(bracket.rondas().get(1).partidos()).allMatch(p -> p.local() == null && p.visitante() == null);
-    }
-
-    @Test
     void conOnceHayCincoByeSoloEnLaPrimeraRondaYAvanzanSinJugar() {
         inscribir(11);
 
@@ -175,29 +137,6 @@ class BracketServiceIntegracionTest {
     }
 
     // --- árbitros -------------------------------------------------------------
-
-    @Test
-    void cadaPartidoTieneUnArbitroAceptado() {
-        inscribir(4);
-
-        BracketTorneo bracket = bracketService.generar(organizador, torneo);
-
-        assertThat(bracket.rondas().stream().flatMap(r -> r.partidos().stream()))
-                .allMatch(p -> "juez_bracket Test".equals(p.arbitro()));
-    }
-
-    @Test
-    void sinUnArbitroQueHayaAceptadoNoSeGenera() {
-        inscribir(4);
-        ArbitroDesignado designado = arbitroRepository.findById(new ArbitroDesignadoId(torneo, arbitro)).orElseThrow();
-        for (EstadoDesignacion estado : List.of(EstadoDesignacion.PENDIENTE, EstadoDesignacion.RECHAZADO)) {
-            designado.setEstado(estado);
-            arbitroRepository.saveAndFlush(designado);
-
-            assertThatThrownBy(() -> bracketService.generar(organizador, torneo))
-                    .extracting("codigo").isEqualTo(CodigoError.SIN_ARBITROS);
-        }
-    }
 
     @Test
     void losPartidosSeRepartenSoloEntreLosQueAceptaron() {
@@ -237,29 +176,6 @@ class BracketServiceIntegracionTest {
                 String.class, String.valueOf(torneo))).isEqualTo(primera);
     }
 
-    @Test
-    void conUnResultadoCargadoNoSeRegenera() {
-        inscribir(4);
-        bracketService.generar(organizador, torneo);
-        entityManager.flush();
-        jdbc.update("""
-                UPDATE juega SET puntaje = 2
-                WHERE partido_id = (SELECT id FROM partido WHERE torneo_id = ? AND ronda = 1 AND posicion = 1)
-                  AND lado = 'LOCAL'""", torneo);
-
-        assertThatThrownBy(() -> bracketService.regenerar(organizador, torneo))
-                .extracting("codigo").isEqualTo(CodigoError.BRACKET_CON_RESULTADOS);
-    }
-
-    @Test
-    void elDeOtroOrganizadorNoExiste() {
-        inscribir(4);
-        Long otro = usuario("otro_bracket", "ORGANIZADOR").getId();
-
-        assertThatThrownBy(() -> bracketService.generar(otro, torneo))
-                .extracting("codigo").isEqualTo(CodigoError.TORNEO_NO_ENCONTRADO);
-    }
-
     // --- ver (PICA-216) --------------------------------------------------------
 
     @Test
@@ -272,15 +188,6 @@ class BracketServiceIntegracionTest {
         entityManager.clear();
 
         assertThat(bracketService.ver(torneo)).isEqualTo(generado);
-    }
-
-    @Test
-    void elDeUnBorradorNoSeVe() {
-        jdbc.update("UPDATE torneo SET estado = 'BORRADOR' WHERE id = ?", torneo);
-        entityManager.clear();
-
-        assertThatThrownBy(() -> bracketService.ver(torneo))
-                .extracting("codigo").isEqualTo(CodigoError.TORNEO_NO_ENCONTRADO);
     }
 
     // --- helpers --------------------------------------------------------------

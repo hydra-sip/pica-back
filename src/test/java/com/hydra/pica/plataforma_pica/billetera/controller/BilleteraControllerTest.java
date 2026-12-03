@@ -187,6 +187,16 @@ class BilleteraControllerTest {
     }
 
     @Test
+    void sinSesionNoSeIniciaUnaCarga() throws Exception {
+        mockMvc.perform(post("/api/v1/billetera/cargas/cripto")
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"monto\": 100}"))
+                .andExpect(status().isUnauthorized());
+
+        verifyNoInteractions(cargaCriptoService);
+    }
+
+    @Test
     @WithMockUser
     @DisplayName("POST /api/v1/billetera/cargas con sesión y monto válido acredita y responde 201 CREATED")
     void cargarSaldoConSesionYMontoValidoDa201() throws Exception {

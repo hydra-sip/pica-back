@@ -7,7 +7,6 @@ import com.hydra.pica.plataforma_pica.TestcontainersConfiguration;
 import com.hydra.pica.plataforma_pica.inscripcion.domain.EstadoInscripcion;
 import com.hydra.pica.plataforma_pica.inscripcion.domain.RolEnInscripcion;
 import com.hydra.pica.plataforma_pica.inscripcion.dto.InscripcionResumen;
-import com.hydra.pica.plataforma_pica.torneo.domain.EstadoTorneo;
 import com.hydra.pica.plataforma_pica.user.domain.EstadoGeneral;
 import com.hydra.pica.plataforma_pica.user.domain.EstadoUsuario;
 import com.hydra.pica.plataforma_pica.user.domain.Persona;
@@ -30,8 +29,8 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Mis inscripciones (PICA-234, HU-209) contra Postgres: las que armó el usuario (la individual, o las de sus
  * equipos si es capitán), en todos los estados, más las confirmadas de equipos ajenos en cuya nómina figura; la
- * más nueva primero y filtrables por torneo. También el rol con que cada uno ve el detalle. Cada test hace
- * rollback al terminar.
+ * más nueva primero y filtrables por torneo. El rol de cada fila está en {@code RolEnInscripcionTest}. Cada test
+ * hace rollback al terminar.
  */
 @SpringBootTest
 @ActiveProfiles("dev")
@@ -75,20 +74,6 @@ class InscripcionMiasServiceIntegracionTest {
     }
 
     @Test
-    void cadaInscripcionTraeSuTorneoConNombreSlugYEstado() {
-        jdbc.update("UPDATE torneo SET slug = ? WHERE id = ?", "torneo-mias", torneoIndividual);
-        inscripcionIndividual(torneoIndividual, jugador, "BORRADOR");
-
-        InscripcionResumen resumen = inscripcionService.listarMias(jugador, null, PRIMERA_PAGINA).getContent().get(0);
-
-        assertThat(resumen.torneo().id()).isEqualTo(torneoIndividual);
-        assertThat(resumen.torneo().nombre())
-                .isEqualTo(jdbc.queryForObject("SELECT nombre FROM torneo WHERE id = ?", String.class, torneoIndividual));
-        assertThat(resumen.torneo().slug()).isEqualTo("torneo-mias");
-        assertThat(resumen.torneo().estado()).isEqualTo(EstadoTorneo.INSCRIPCION_ABIERTA);
-    }
-
-    @Test
     void traeLasInscripcionesDeLosEquiposDelCapitanConSuEquipoYSinUsuario() {
         Long capitan = usuario("cap_mias").getId();
         long halcones = equipo("Los Halcones", capitan);
@@ -118,21 +103,6 @@ class InscripcionMiasServiceIntegracionTest {
 
         assertThat(mias.getContent()).extracting(InscripcionResumen::id).containsExactly(confirmada);
         assertThat(mias.getContent().get(0).equipo().nombre()).isEqualTo("Los Halcones");
-    }
-
-    @Test
-    void cadaFilaDiceConQueRolParticipo() {
-        Long capitan = usuario("cap_rol_mias").getId();
-        long halcones = equipo("Los Halcones", capitan);
-        integrante(halcones, jugador);
-        long deEquipo = inscripcionDeEquipo(torneoPorEquipos(), halcones, "CONFIRMADA");
-        enNomina(deEquipo, capitan, halcones);
-        enNomina(deEquipo, jugador, halcones);
-        long individual = inscripcionIndividual(torneoIndividual, jugador, "BORRADOR");
-
-        assertThat(inscripcionService.listarMias(jugador, null, PRIMERA_PAGINA).getContent())
-                .extracting(InscripcionResumen::id, InscripcionResumen::rol)
-                .containsExactly(tuple(individual, RolEnInscripcion.INDIVIDUAL), tuple(deEquipo, RolEnInscripcion.JUGADOR));
     }
 
     @Test
@@ -215,14 +185,6 @@ class InscripcionMiasServiceIntegracionTest {
     }
 
     @Test
-    void sinInscripcionesDevuelveUnaPaginaVacia() {
-        Page<InscripcionResumen> mias = inscripcionService.listarMias(jugador, null, PRIMERA_PAGINA);
-
-        assertThat(mias.getContent()).isEmpty();
-        assertThat(mias.getTotalElements()).isZero();
-    }
-
-    @Test
     void paginaYIgnoraElOrdenPedido() {
         long primera = inscripcionIndividual(torneoIndividual(), jugador, "CONFIRMADA");
         long segunda = inscripcionIndividual(torneoIndividual(), jugador, "BORRADOR");
@@ -236,37 +198,6 @@ class InscripcionMiasServiceIntegracionTest {
         assertThat(pagina.getTotalElements()).isEqualTo(3);
         assertThat(pagina.getTotalPages()).isEqualTo(2);
         assertThat(siguiente.getContent()).extracting(InscripcionResumen::id).containsExactly(primera);
-    }
-
-    @Test
-    void elDetalleDiceConQueRolLoMiraCadaUno() {
-        Long capitan = usuario("cap_detalle_mias").getId();
-        long halcones = equipo("Los Halcones", capitan);
-        integrante(halcones, jugador);
-        long deEquipo = inscripcionDeEquipo(torneoPorEquipos(), halcones, "CONFIRMADA");
-        enNomina(deEquipo, capitan, halcones);
-        enNomina(deEquipo, jugador, halcones);
-        long individual = inscripcionIndividual(torneoIndividual, jugador, "CONFIRMADA");
-
-        assertThat(inscripcionService.detalle(capitan, deEquipo).rol()).isEqualTo(RolEnInscripcion.CAPITAN);
-        assertThat(inscripcionService.detalle(jugador, deEquipo).rol()).isEqualTo(RolEnInscripcion.JUGADOR);
-        assertThat(inscripcionService.detalle(organizador, deEquipo).rol()).isEqualTo(RolEnInscripcion.ORGANIZADOR);
-        assertThat(inscripcionService.detalle(jugador, individual).rol()).isEqualTo(RolEnInscripcion.INDIVIDUAL);
-        assertThat(inscripcionService.detalle(organizador, individual).rol()).isEqualTo(RolEnInscripcion.ORGANIZADOR);
-    }
-
-    @Test
-    void elEquipoDiceQuienEsSuCapitanParaQueLoVeaElJugador() {
-        Long capitan = usuario("cap_equipo_mias").getId();
-        long halcones = equipo("Los Halcones", capitan);
-        integrante(halcones, jugador);
-        long deEquipo = inscripcionDeEquipo(torneoPorEquipos(), halcones, "CONFIRMADA");
-        enNomina(deEquipo, capitan, halcones);
-        enNomina(deEquipo, jugador, halcones);
-
-        assertThat(inscripcionService.detalle(jugador, deEquipo).equipo().capitanId()).isEqualTo(capitan);
-        assertThat(inscripcionService.listarMias(jugador, null, PRIMERA_PAGINA).getContent().get(0).equipo().capitanId())
-                .isEqualTo(capitan);
     }
 
     // --- escenario ----------------------------------------------------------

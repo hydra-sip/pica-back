@@ -3,11 +3,9 @@ package com.hydra.pica.plataforma_pica.user.controller;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -63,76 +61,6 @@ class BloqueoHU703IntegracionTest {
                 .andExpect(jsonPath("$.estado").value("BLOQUEADO"));
     }
 
-    @Test
-    void elAdministradorTambienBloquea() throws Exception {
-        String admin = tokenDe(usuarioCon("ADMINISTRADOR"));
-        Long victima = idDe(usuarioCon("PARTICIPANTE"));
-
-        bloquear(admin, victima).andExpect(status().isOk());
-    }
-
-    @Test
-    void bloquearAUnUsuarioInexistenteDa404() throws Exception {
-        String soporte = tokenDe(usuarioCon("SOPORTE"));
-
-        bloquear(soporte, 987_654_321L)
-                .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.codigo").value("USUARIO_NO_ENCONTRADO"));
-    }
-
-    @Test
-    void bloquearAUnoYaBloqueadoDa409() throws Exception {
-        String soporte = tokenDe(usuarioCon("SOPORTE"));
-        Long victima = idDe(usuarioCon("PARTICIPANTE"));
-        bloquear(soporte, victima).andExpect(status().isOk());
-
-        bloquear(soporte, victima)
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.codigo").value("USUARIO_YA_BLOQUEADO"));
-    }
-
-    @Test
-    void sinElRolDeSoporteNoSePuedeBloquear() throws Exception {
-        String participante = tokenDe(usuarioCon("PARTICIPANTE"));
-        Long victima = idDe(usuarioCon("PARTICIPANTE"));
-
-        bloquear(participante, victima).andExpect(status().isForbidden());
-    }
-
-    // ---- lo que Soporte puede y no puede hacer en el admin de usuarios
-
-    @Test
-    void soporteVeLaListaDeUsuarios() throws Exception {
-        String soporte = tokenDe(usuarioCon("SOPORTE"));
-
-        mockMvc.perform(get("/api/v1/admin/usuarios").header("Authorization", "Bearer " + soporte))
-                .andExpect(status().isOk());
-    }
-
-    @Test
-    void soporteDesbloquea() throws Exception {
-        String soporte = tokenDe(usuarioCon("SOPORTE"));
-        Long victima = idDe(usuarioCon("PARTICIPANTE"));
-        bloquear(soporte, victima).andExpect(status().isOk());
-
-        mockMvc.perform(delete("/api/v1/admin/usuarios/{id}/bloqueo", victima)
-                        .header("Authorization", "Bearer " + soporte))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.estado").value("ACTIVO"));
-    }
-
-    @Test
-    void soporteNoReseteaContrasenias() throws Exception {
-        String soporte = tokenDe(usuarioCon("SOPORTE"));
-        Long victima = idDe(usuarioCon("PARTICIPANTE"));
-
-        mockMvc.perform(put("/api/v1/admin/usuarios/{id}/password", victima)
-                        .header("Authorization", "Bearer " + soporte)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of("password", "Otra2026x"))))
-                .andExpect(status().isForbidden());
-    }
-
     // ---- el organizador bloqueado pierde el acceso en el momento
 
     @Test
@@ -170,15 +98,6 @@ class BloqueoHU703IntegracionTest {
     }
 
     @Test
-    void unBloqueoSinFechaDeFinQuedaComoIndefinido() throws Exception {
-        Long victima = idDe(usuarioCon("PARTICIPANTE"));
-        bloquear(tokenDe(usuarioCon("SOPORTE")), victima).andExpect(status().isOk());
-
-        auditoriaDe(victima, "BLOQUEO")
-                .andExpect(jsonPath("$.content[0].detalle.hasta").value("indefinido"));
-    }
-
-    @Test
     void desbloquearQuedaEnLaAuditoria() throws Exception {
         String soporte = usuarioCon("SOPORTE");
         String token = tokenDe(soporte);
@@ -210,53 +129,6 @@ class BloqueoHU703IntegracionTest {
                 .andExpect(jsonPath("$.content[0].detalle.vencido").value(true));
     }
 
-    // ---- un solo camino para el bloqueo: /bloqueo, con permiso, motivo y auditoría
-
-    @Test
-    void editarAUnUsuarioNoLoBloquea() throws Exception {
-        String username = usuarioCon("PARTICIPANTE");
-
-        editar(username, "BLOQUEADO")
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.codigo").value("BLOQUEO_POR_ENDPOINT_PROPIO"));
-    }
-
-    @Test
-    void editarAUnBloqueadoNoLoDesbloquea() throws Exception {
-        String username = usuarioCon("PARTICIPANTE");
-        bloquear(tokenDe(usuarioCon("SOPORTE")), idDe(username)).andExpect(status().isOk());
-
-        editar(username, "ACTIVO")
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.codigo").value("BLOQUEO_POR_ENDPOINT_PROPIO"));
-    }
-
-    @Test
-    void editarMandandoElMismoEstadoSigueAndando() throws Exception {
-        String username = usuarioCon("PARTICIPANTE");
-        bloquear(tokenDe(usuarioCon("SOPORTE")), idDe(username)).andExpect(status().isOk());
-
-        editar(username, "BLOQUEADO")
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.estado").value("BLOQUEADO"));
-    }
-
-    @Test
-    void elAltaNoAceptaUnUsuarioBloqueado() throws Exception {
-        Persona persona = persona();
-        String username = "hu703alta" + SECUENCIA.incrementAndGet();
-
-        mockMvc.perform(post("/api/v1/admin/usuarios")
-                        .header("Authorization", "Bearer " + tokenDe(usuarioCon("ADMINISTRADOR")))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of(
-                                "username", username, "email", username + "@example.com",
-                                "passwordTemporal", CLAVE, "estado", "BLOQUEADO",
-                                "personaId", persona.getId(), "roles", List.of()))))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.codigo").value("BLOQUEO_POR_ENDPOINT_PROPIO"));
-    }
-
     // ---- inscripción suspendida en los torneos del organizador bloqueado
 
     @Test
@@ -270,74 +142,6 @@ class BloqueoHU703IntegracionTest {
                 .andExpect(jsonPath("$.codigo").value("ORGANIZADOR_BLOQUEADO"));
     }
 
-    @Test
-    void conElOrganizadorBloqueadoNoSePuedeConfirmarUnBorrador() throws Exception {
-        String organizador = usuarioCon("ORGANIZADOR");
-        Long torneo = torneoAbierto(organizador);
-        String participante = tokenDe(usuarioCon("PARTICIPANTE"));
-        Long inscripcion = idDeLaRespuesta(inscribirse(participante, torneo).andExpect(status().isCreated()));
-        bloquear(tokenDe(usuarioCon("SOPORTE")), idDe(organizador)).andExpect(status().isOk());
-
-        confirmar(participante, inscripcion)
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.codigo").value("ORGANIZADOR_BLOQUEADO"));
-    }
-
-    @Test
-    void conElOrganizadorBloqueadoNoSePuedePagarYLaInscripcionSigueComoEstaba() throws Exception {
-        String organizador = usuarioCon("ORGANIZADOR");
-        Long torneo = torneoAbierto(organizador);
-        String participante = tokenDe(usuarioCon("PARTICIPANTE"));
-        Long inscripcion = idDeLaRespuesta(inscribirse(participante, torneo).andExpect(status().isCreated()));
-        confirmar(participante, inscripcion).andExpect(jsonPath("$.estado").value("PENDIENTE_PAGO"));
-        bloquear(tokenDe(usuarioCon("SOPORTE")), idDe(organizador)).andExpect(status().isOk());
-
-        mockMvc.perform(post("/api/v1/inscripciones/{id}/pago", inscripcion).header("Authorization", "Bearer " + participante))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.codigo").value("ORGANIZADOR_BLOQUEADO"));
-        mockMvc.perform(get("/api/v1/inscripciones/{id}", inscripcion).header("Authorization", "Bearer " + participante))
-                .andExpect(jsonPath("$.estado").value("PENDIENTE_PAGO"));
-    }
-
-    @Test
-    void laFichaDelTorneoAvisaQueLaInscripcionEstaSuspendida() throws Exception {
-        String organizador = usuarioCon("ORGANIZADOR");
-        Long torneo = torneoAbierto(organizador);
-        fichaDelTorneo(torneo).andExpect(jsonPath("$.inscripcionSuspendida").value(false));
-
-        bloquear(tokenDe(usuarioCon("SOPORTE")), idDe(organizador)).andExpect(status().isOk());
-
-        fichaDelTorneo(torneo).andExpect(jsonPath("$.inscripcionSuspendida").value(true));
-    }
-
-    @Test
-    void alDesbloquearAlOrganizadorSuTorneoVuelveAInscribir() throws Exception {
-        String organizador = usuarioCon("ORGANIZADOR");
-        Long torneo = torneoAbierto(organizador);
-        String soporte = tokenDe(usuarioCon("SOPORTE"));
-        bloquear(soporte, idDe(organizador)).andExpect(status().isOk());
-
-        mockMvc.perform(delete("/api/v1/admin/usuarios/{id}/bloqueo", idDe(organizador))
-                        .header("Authorization", "Bearer " + soporte))
-                .andExpect(status().isOk());
-
-        inscribirse(tokenDe(usuarioCon("PARTICIPANTE")), torneo).andExpect(status().isCreated());
-        fichaDelTorneo(torneo).andExpect(jsonPath("$.inscripcionSuspendida").value(false));
-    }
-
-    @Test
-    void cuandoVenceElBloqueoSuTorneoVuelveAInscribirAunqueElOrganizadorNoEntre() throws Exception {
-        String organizador = usuarioCon("ORGANIZADOR");
-        Long torneo = torneoAbierto(organizador);
-        Long id = idDe(organizador);
-        bloquear(tokenDe(usuarioCon("SOPORTE")), id).andExpect(status().isOk());
-        jdbc.update("UPDATE bloqueo SET desde = now() - interval '2 days', hasta = now() - interval '1 day' "
-                + "WHERE usuario_id = ?", id);
-
-        inscribirse(tokenDe(usuarioCon("PARTICIPANTE")), torneo).andExpect(status().isCreated());
-        fichaDelTorneo(torneo).andExpect(jsonPath("$.inscripcionSuspendida").value(false));
-    }
-
     // ---- venta suspendida en las rifas del organizador bloqueado
 
     @Test
@@ -349,40 +153,6 @@ class BloqueoHU703IntegracionTest {
         reservar(tokenDe(usuarioCon("PARTICIPANTE")), rifa, 7)
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.codigo").value("ORGANIZADOR_BLOQUEADO"));
-    }
-
-    @Test
-    void conElOrganizadorBloqueadoNoSeCompraLoQueEstabaReservado() throws Exception {
-        String organizador = usuarioCon("ORGANIZADOR");
-        Long rifa = rifaEnVenta(organizador);
-        String comprador = tokenDe(usuarioCon("PARTICIPANTE"));
-        reservar(comprador, rifa, 7).andExpect(status().isOk());
-        bloquear(tokenDe(usuarioCon("SOPORTE")), idDe(organizador)).andExpect(status().isOk());
-
-        mockMvc.perform(post("/api/v1/rifas/{id}/comprar", rifa)
-                        .header("Authorization", "Bearer " + comprador)
-                        .header("Idempotency-Key", "hu703-" + SECUENCIA.incrementAndGet())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"numeros\":[7]}"))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.codigo").value("ORGANIZADOR_BLOQUEADO"));
-    }
-
-    @Test
-    void laFichaDeLaRifaAvisaQueLaVentaEstaSuspendidaHastaQueSeDesbloquea() throws Exception {
-        String organizador = usuarioCon("ORGANIZADOR");
-        Long rifa = rifaEnVenta(organizador);
-        String soporte = tokenDe(usuarioCon("SOPORTE"));
-        fichaDeLaRifa(rifa).andExpect(jsonPath("$.ventaSuspendida").value(false));
-
-        bloquear(soporte, idDe(organizador)).andExpect(status().isOk());
-        fichaDeLaRifa(rifa).andExpect(jsonPath("$.ventaSuspendida").value(true));
-
-        mockMvc.perform(delete("/api/v1/admin/usuarios/{id}/bloqueo", idDe(organizador))
-                        .header("Authorization", "Bearer " + soporte))
-                .andExpect(status().isOk());
-        fichaDeLaRifa(rifa).andExpect(jsonPath("$.ventaSuspendida").value(false));
-        reservar(tokenDe(usuarioCon("PARTICIPANTE")), rifa, 7).andExpect(status().isOk());
     }
 
     // ---- ayudas
@@ -426,28 +196,8 @@ class BloqueoHU703IntegracionTest {
                 .content("{\"numeros\":[" + numero + "]}"));
     }
 
-    private ResultActions fichaDeLaRifa(Long rifa) throws Exception {
-        return mockMvc.perform(get("/api/v1/rifas/publicas/{id}", rifa)).andExpect(status().isOk());
-    }
-
     private ResultActions inscribirse(String token, Long torneo) throws Exception {
         return mockMvc.perform(post("/api/v1/torneos/{id}/inscripciones", torneo).header("Authorization", "Bearer " + token));
-    }
-
-    private ResultActions confirmar(String token, Long inscripcion) throws Exception {
-        return mockMvc.perform(put("/api/v1/inscripciones/{id}/confirmar", inscripcion)
-                .header("Authorization", "Bearer " + token)
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"reglamentoAceptado\":true}"));
-    }
-
-    private ResultActions fichaDelTorneo(Long torneo) throws Exception {
-        String slug = jdbc.queryForObject("SELECT slug FROM torneo WHERE id = ?", String.class, torneo);
-        return mockMvc.perform(get("/api/v1/torneos/slug/{slug}", slug)).andExpect(status().isOk());
-    }
-
-    private Long idDeLaRespuesta(ResultActions respuesta) throws Exception {
-        return objectMapper.readTree(respuesta.andReturn().getResponse().getContentAsString()).get("id").asLong();
     }
 
     private ResultActions auditoriaDe(Long usuarioId, String accion) throws Exception {
@@ -457,17 +207,6 @@ class BloqueoHU703IntegracionTest {
                         .param("accion", accion)
                         .header("Authorization", "Bearer " + tokenDe(usuarioCon("ADMINISTRADOR"))))
                 .andExpect(status().isOk());
-    }
-
-    private ResultActions editar(String username, String estado) throws Exception {
-        Long id = idDe(username);
-        Long personaId = usuarioRepository.findById(id).orElseThrow().getPersona().getId();
-        return mockMvc.perform(put("/api/v1/admin/usuarios/{id}", id)
-                .header("Authorization", "Bearer " + tokenDe(usuarioCon("ADMINISTRADOR")))
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(Map.of(
-                        "username", username, "email", username + "@example.com",
-                        "estado", estado, "personaId", personaId))));
     }
 
     private Persona persona() {

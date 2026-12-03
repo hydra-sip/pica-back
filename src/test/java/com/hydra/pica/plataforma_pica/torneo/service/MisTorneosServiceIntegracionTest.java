@@ -2,14 +2,9 @@ package com.hydra.pica.plataforma_pica.torneo.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.math.BigDecimal;
-import java.time.Instant;
-import java.time.temporal.ChronoUnit;
 
 import com.hydra.pica.plataforma_pica.TestcontainersConfiguration;
 import com.hydra.pica.plataforma_pica.torneo.domain.EstadoTorneo;
-import com.hydra.pica.plataforma_pica.torneo.domain.Modalidad;
-import com.hydra.pica.plataforma_pica.torneo.domain.TipoParticipante;
 import com.hydra.pica.plataforma_pica.torneo.dto.InformacionTorneoRequest;
 import com.hydra.pica.plataforma_pica.torneo.dto.MiTorneoResumen;
 import com.hydra.pica.plataforma_pica.torneo.dto.MisTorneos;
@@ -39,9 +34,6 @@ import org.springframework.transaction.annotation.Transactional;
 @Import(TestcontainersConfiguration.class)
 @Transactional
 class MisTorneosServiceIntegracionTest {
-
-    private static final Instant EN_UNA_SEMANA = Instant.now().plus(7, ChronoUnit.DAYS);
-    private static final Instant EN_DOS_SEMANAS = Instant.now().plus(14, ChronoUnit.DAYS);
 
     @Autowired private MisTorneosService misTorneosService;
     @Autowired private TorneoService torneoService;
@@ -127,35 +119,6 @@ class MisTorneosServiceIntegracionTest {
     }
 
     @Test
-    void enBorradorElPozoSeEstimaConElCupoYSinParteEconomicaNoHay() {
-        long conEconomia = torneoService.crear(organizador, new InformacionTorneoRequest("Apertura F5", "Fútbol 5",
-                null, null, null, null, null, null, null, null, null, null, 16, 12, null, null)).id();
-        jdbc.update("UPDATE torneo SET valor_inscripcion = 5000 WHERE id = ?", conEconomia);
-        borrador(organizador, "Sin economía", "Fútbol 5");
-
-        MisTorneos mis = listar(null, null, null);
-
-        MiTorneoResumen estimado = fila(mis, "Apertura F5");
-        // 5000 × 16 de cupo
-        assertThat(estimado.pozo()).isEqualByComparingTo("80000");
-        assertThat(estimado.pozoEstimado()).isTrue();
-        assertThat(fila(mis, "Sin economía").pozo()).isNull();
-    }
-
-    @Test
-    void elPasoPendienteDiceDondeReabrirElAsistente() {
-        borrador(organizador, "Solo nombre", "Fútbol 5");
-        torneoService.crear(organizador, pasoUno("Paso uno listo", null, null));
-        torneoService.crear(organizador, pasoUno("Pasos uno y dos listos", 16, 12));
-
-        MisTorneos mis = listar(null, null, null);
-
-        assertThat(fila(mis, "Solo nombre").pasoPendiente()).isEqualTo(1);
-        assertThat(fila(mis, "Paso uno listo").pasoPendiente()).isEqualTo(2);
-        assertThat(fila(mis, "Pasos uno y dos listos").pasoPendiente()).isEqualTo(3);
-    }
-
-    @Test
     void paginaConLaMismaFormaQueLasDemas() {
         borrador(organizador, "Uno", "Fútbol 5");
         borrador(organizador, "Dos", "Fútbol 5");
@@ -180,10 +143,6 @@ class MisTorneosServiceIntegracionTest {
         return misTorneosService.listar(organizador, q, estado, disciplina, PageRequest.of(0, 20));
     }
 
-    private static MiTorneoResumen fila(MisTorneos mis, String nombre) {
-        return mis.content().stream().filter(f -> f.nombre().equals(nombre)).findFirst().orElseThrow();
-    }
-
     private long borrador(Long organizadorId, String nombre, String disciplina) {
         return torneoService.crear(organizadorId, request(nombre, disciplina)).id();
     }
@@ -191,12 +150,6 @@ class MisTorneosServiceIntegracionTest {
     private static InformacionTorneoRequest request(String nombre, String disciplina) {
         return new InformacionTorneoRequest(nombre, disciplina, null, null, null, null, null, null, null, null, null,
                 null, null, null, null, null);
-    }
-
-    private static InformacionTorneoRequest pasoUno(String nombre, Integer cupoMaximo, Integer cupoMinimo) {
-        return new InformacionTorneoRequest(nombre, "Ajedrez", null, null, Modalidad.ONLINE,
-                TipoParticipante.INDIVIDUAL, null, null, EN_DOS_SEMANAS, null, EN_UNA_SEMANA, "Partidas de 10 minutos",
-                cupoMaximo, cupoMinimo, null, null);
     }
 
     /** Individual y completo, con 1000 de inscripción, 50 % al pozo y cupo de 8. */
