@@ -6,8 +6,6 @@ import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.verify;
 
-import java.time.Instant;
-import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
 import java.util.List;
 
@@ -16,20 +14,15 @@ import com.hydra.pica.plataforma_pica.TestcontainersConfiguration;
 import com.hydra.pica.plataforma_pica.common.email.EmailService;
 import com.hydra.pica.plataforma_pica.partido.domain.EstadoPartido;
 import com.hydra.pica.plataforma_pica.partido.dto.BracketTorneo;
-import com.hydra.pica.plataforma_pica.partido.dto.LadoBracket;
-import com.hydra.pica.plataforma_pica.partido.dto.LaudoRequest;
 import com.hydra.pica.plataforma_pica.partido.dto.ObjecionRequest;
 import com.hydra.pica.plataforma_pica.partido.dto.PartidoBracket;
 import com.hydra.pica.plataforma_pica.partido.dto.ResultadoRequest;
+import com.hydra.pica.plataforma_pica.partido.event.LlaveSorteada;
 import com.hydra.pica.plataforma_pica.partido.event.PartidoSinPresentes;
 import com.hydra.pica.plataforma_pica.partido.event.ResultadoConfirmado;
 import com.hydra.pica.plataforma_pica.partido.event.ResultadoObjetado;
-import com.hydra.pica.plataforma_pica.partido.service.AusenciaAutomatica;
 import com.hydra.pica.plataforma_pica.partido.service.BracketService;
-import com.hydra.pica.plataforma_pica.partido.service.CheckinService;
 import com.hydra.pica.plataforma_pica.partido.service.EvidenciaService;
-import com.hydra.pica.plataforma_pica.partido.service.LaudoService;
-import com.hydra.pica.plataforma_pica.partido.service.ProgramacionService;
 import com.hydra.pica.plataforma_pica.partido.service.ResultadoService;
 import com.hydra.pica.plataforma_pica.realtime.dto.EventoTorneoMessage;
 import com.hydra.pica.plataforma_pica.realtime.service.RealtimeNotifier;
@@ -52,11 +45,11 @@ import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * El bracket en vivo (HU-809, PICA-434) contra Postgres: confirmar un resultado, ganar por ausencia o por pase directo
- * y corregir un resultado por laudo publican en el tópico del torneo el bracket actualizado con una versión del bracket
- * mayor, y el bracket que devuelve el GET trae esa misma versión. Como el test no confirma su transacción, los eventos
- * que se publicaron se le pasan a mano al listener del tiempo real, en orden, como haría el commit. Un torneo
- * individual de 4 en curso; cada test hace rollback al terminar.
+ * El bracket en vivo (HU-809, PICA-434) contra Postgres: confirmar un resultado publica en el tópico del torneo el
+ * bracket actualizado con una versión del bracket mayor, y el bracket que devuelve el GET trae esa misma versión. Que
+ * la ausencia, el pase directo, el laudo, la programación y el check-in suban la versión está en los unitarios de cada
+ * servicio. Como el test no confirma su transacción, los eventos que se publicaron se le pasan a mano al listener del
+ * tiempo real, en orden, como haría el commit. Un torneo individual de 4 en curso; cada test hace rollback al terminar.
  */
 @SpringBootTest
 @ActiveProfiles("dev")
@@ -74,11 +67,6 @@ class BracketEnVivoIntegracionTest {
     @Autowired private BracketService bracketService;
     @Autowired private ResultadoService resultadoService;
     @Autowired private EvidenciaService evidenciaService;
-    @Autowired private LaudoService laudoService;
-    @Autowired private AusenciaAutomatica ausenciaAutomatica;
-    @Autowired private CheckinService checkinService;
-    @Autowired private ProgramacionService programacionService;
-    @Autowired private TorneoService torneoService;
     @Autowired private ApplicationEvents eventos;
     @MockitoBean private EmailService emailService;
     @Autowired private EscenarioTorneo escenario;
@@ -119,67 +107,6 @@ class BracketEnVivoIntegracionTest {
         assertThat(versionActual()).isEqualTo(mensaje.bracket().version());
     }
 
-    @Test
-    void ganarPorAusenciaPublicaElWalkoverConUnaVersionMayor() {
-        Long presente = inscripcion(partido, "VISITANTE");
-        vencerLaVentana(partido, "VISITANTE");
-        long antes = versionActual();
-
-        ausenciaAutomatica.declararVencidas();
-
-        EventoTorneoMessage mensaje = ultimoPublicado();
-        assertThat(mensaje.partidoId()).isEqualTo(partido);
-        assertThat(cruce(mensaje.bracket(), 1, 1).estado()).isEqualTo(EstadoPartido.WALKOVER);
-        assertThat(cruce(mensaje.bracket(), 2, 1).local().inscripcionId()).isEqualTo(presente);
-        assertThat(mensaje.bracket().version()).isGreaterThan(antes);
-        assertThat(versionActual()).isEqualTo(mensaje.bracket().version());
-    }
-
-    @Test
-    void elPaseDirectoPublicaAlCampeonConUnaVersionMayor() {
-        Long hermano = escenario.partido(torneo, 1, 2);
-        Long campeon = inscripcion(hermano, "LOCAL");
-        resultadoService.cargar(escenario.jugador(hermano, "LOCAL"), hermano, new ResultadoRequest(1, 0, null, null));
-        resultadoService.aceptar(escenario.jugador(hermano, "VISITANTE"), hermano);
-        torneoService.configurarCheckin(organizador, torneo, new CheckinTorneoRequest(30, 20, "DESCALIFICAR_AMBOS"));
-        vencerLaVentana(partido);
-        entregarAlTiempoReal();
-        long antes = versionActual();
-
-        ausenciaAutomatica.declararVencidas();
-
-        Long laFinal = escenario.partido(torneo, 2, 1);
-        EventoTorneoMessage mensaje = ultimoPublicado();
-        assertThat(mensaje.partidoId()).isEqualTo(laFinal);
-        assertThat(mensaje.torneoFinalizado()).isTrue();
-        assertThat(cruce(mensaje.bracket(), 2, 1).visitante())
-                .extracting(LadoBracket::inscripcionId, LadoBracket::ganador).containsExactly(campeon, true);
-        assertThat(mensaje.bracket().version()).isGreaterThan(antes);
-        assertThat(versionActual()).isEqualTo(mensaje.bracket().version());
-    }
-
-    @Test
-    void unLaudoQueCorrigePublicaAlGanadorNuevoConUnaVersionMayor() {
-        Long local = escenario.jugador(partido, "LOCAL");
-        Long visitante = escenario.jugador(partido, "VISITANTE");
-        resultadoService.cargar(local, partido, new ResultadoRequest(2, 0, null, null));
-        Long evidencia = evidenciaService.subir(visitante, partido, JPG, URL).id();
-        resultadoService.objetar(visitante, partido, new ObjecionRequest("No fue así", 0, 1, null, null));
-        entregarAlTiempoReal();
-        long antes = versionActual();
-        Long ganador = inscripcion(partido, "VISITANTE");
-
-        laudoService.laudar(organizador, partido,
-                new LaudoRequest(0, 1, null, null, "La planilla dice 0-1", evidencia));
-
-        EventoTorneoMessage mensaje = ultimoPublicado();
-        assertThat(mensaje.partidoId()).isEqualTo(partido);
-        assertThat(cruce(mensaje.bracket(), 1, 1).estado()).isEqualTo(EstadoPartido.CORREGIDO);
-        assertThat(cruce(mensaje.bracket(), 2, 1).local().inscripcionId()).isEqualTo(ganador);
-        assertThat(mensaje.bracket().version()).isGreaterThan(antes);
-        assertThat(versionActual()).isEqualTo(mensaje.bracket().version());
-    }
-
     // --- el resto de los cambios de la llave -----------------------------------------------
 
     @Test
@@ -198,32 +125,6 @@ class BracketEnVivoIntegracionTest {
     }
 
     @Test
-    void programarElPartidoYHacerCheckinSubenLaVersion() {
-        torneoService.configurarCheckin(organizador, torneo, new CheckinTorneoRequest(30, 30));
-        long antes = versionActual();
-
-        programacionService.programar(organizador, partido, Instant.now().plus(5, ChronoUnit.MINUTES));
-        long programado = versionActual();
-        checkinService.hacer(escenario.jugador(partido, "LOCAL"), partido);
-
-        assertThat(programado).isGreaterThan(antes);
-        assertThat(versionActual()).isGreaterThan(programado);
-    }
-
-    @Test
-    void unPartidoSinPresentesQueSeReprogramaSubeLaVersion() {
-        vencerLaVentana(partido);
-        long antes = versionActual();
-
-        ausenciaAutomatica.declararVencidas();
-
-        EventoTorneoMessage mensaje = ultimoPublicado();
-        assertThat(mensaje.tipo()).isEqualTo("PARTIDO_SIN_PRESENTES");
-        assertThat(cruce(mensaje.bracket(), 1, 1).fechaProgramada()).isNull();
-        assertThat(mensaje.bracket().version()).isGreaterThan(antes);
-    }
-
-    @Test
     void volverASortearSubeLaVersion() {
         long antes = versionActual();
 
@@ -231,15 +132,7 @@ class BracketEnVivoIntegracionTest {
 
         assertThat(sorteado.version()).isGreaterThan(antes);
         assertThat(versionActual()).isEqualTo(sorteado.version());
-    }
-
-    @Test
-    void configurarElTorneoNoTocaLaVersion() {
-        long antes = versionActual();
-
-        torneoService.configurarCheckin(organizador, torneo, new CheckinTorneoRequest(30, 20, "DESCALIFICAR_AMBOS"));
-
-        assertThat(versionActual()).isEqualTo(antes);
+        assertThat(eventos.stream(LlaveSorteada.class)).endsWith(new LlaveSorteada(torneo, true));
     }
 
     // --- ayudas -------------------------------------------------------------------------
@@ -283,18 +176,6 @@ class BracketEnVivoIntegracionTest {
                 .filter(p -> p.posicion() == posicion)
                 .findFirst()
                 .orElseThrow();
-    }
-
-    /** Programa el partido dentro de 5 minutos, hacen check-in los presentes y la ventana cierra hace 5. */
-    private void vencerLaVentana(Long partidoId, String... presentes) {
-        torneoService.configurarCheckin(organizador, torneo, new CheckinTorneoRequest(30, 30));
-        programacionService.programar(organizador, partidoId, Instant.now().plus(5, ChronoUnit.MINUTES));
-        for (String lado : presentes) {
-            checkinService.hacer(escenario.jugador(partidoId, lado), partidoId);
-        }
-        torneoService.configurarCheckin(organizador, torneo, new CheckinTorneoRequest(30, 20));
-        entityManager.flush();
-        entityManager.clear();
     }
 
     private Long inscripcion(Long partidoId, String lado) {

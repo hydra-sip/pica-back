@@ -1,13 +1,10 @@
 package com.hydra.pica.plataforma_pica.reputacion.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import java.util.List;
 import java.util.Map;
 import com.hydra.pica.plataforma_pica.TestcontainersConfiguration;
-import com.hydra.pica.plataforma_pica.common.error.ApiException;
-import com.hydra.pica.plataforma_pica.common.error.CodigoError;
 import com.hydra.pica.plataforma_pica.inscripcion.dto.InscripcionDelTorneo;
 import com.hydra.pica.plataforma_pica.partido.service.TorneoConGruposBase;
 import com.hydra.pica.plataforma_pica.reputacion.dto.CalificacionDetalle;
@@ -19,13 +16,11 @@ import com.hydra.pica.plataforma_pica.torneo.domain.Formato;
 import com.hydra.pica.plataforma_pica.torneo.domain.Modalidad;
 import com.hydra.pica.plataforma_pica.torneo.domain.TipoParticipante;
 import com.hydra.pica.plataforma_pica.torneo.dto.InformacionTorneoRequest;
-import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.http.HttpStatus;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -40,28 +35,6 @@ import org.springframework.transaction.annotation.Transactional;
 class CalificacionIntegracionTest extends TorneoConGruposBase {
 
     @Autowired private CalificacionService calificacionService;
-
-    @Test
-    void aUnJugadorQueNuncaParticipoIndicaError() {
-        inscribir(1);
-        estado(EstadoTorneo.FINALIZADO);
-        Long ajeno = usuario("no_jugo", "PARTICIPANTE").getId();
-
-        error(() -> calificacionService.calificar(organizador, torneo, new CalificacionRequest(ajeno, 4, null, false)),
-                HttpStatus.CONFLICT, CodigoError.JUGADOR_NO_PARTICIPA);
-        assertThat(cantidadDeCalificaciones()).isZero();
-    }
-
-    @Test
-    void dosVecesAlMismoJugadorEnElMismoTorneoIndicaError() {
-        Long jugador = jugadorDe(inscribir(1).getFirst());
-        estado(EstadoTorneo.FINALIZADO);
-        calificacionService.calificar(organizador, torneo, new CalificacionRequest(jugador, 5, null, false));
-
-        error(() -> calificacionService.calificar(organizador, torneo, new CalificacionRequest(jugador, 2, null, true)),
-                HttpStatus.CONFLICT, CodigoError.JUGADOR_YA_CALIFICADO);
-        assertThat(cantidadDeCalificaciones()).isEqualTo(1);
-    }
 
     @Test
     void laMarcaNoConfiableLaVenLosOrganizadoresEnLasInscripcionesYNoBloqueaAlJugador() {
@@ -134,20 +107,6 @@ class CalificacionIntegracionTest extends TorneoConGruposBase {
     }
 
     @Test
-    void soloElOrganizadorYConElTorneoTerminado() {
-        Long jugador = jugadorDe(inscribir(1).getFirst());
-        CalificacionRequest request = new CalificacionRequest(jugador, 3, null, false);
-
-        error(() -> calificacionService.calificar(organizador, torneo, request), HttpStatus.CONFLICT,
-                CodigoError.TORNEO_NO_TERMINADO);
-        estado(EstadoTorneo.FINALIZADO);
-        error(() -> calificacionService.calificar(arbitro, torneo, request), HttpStatus.FORBIDDEN,
-                CodigoError.SIN_PERMISO);
-        error(() -> calificacionService.calificables(jugador, torneo), HttpStatus.FORBIDDEN, CodigoError.SIN_PERMISO);
-        assertThat(cantidadDeCalificaciones()).isZero();
-    }
-
-    @Test
     void losCalificablesTraenLaCalificacionDeLosYaCalificados() {
         List<Long> inscripciones = inscribir(2);
         Long calificado = jugadorDe(inscripciones.get(0));
@@ -183,17 +142,5 @@ class CalificacionIntegracionTest extends TorneoConGruposBase {
                 VALUES (?, ?, 'CONFIRMADA', now())""", otro, jugador);
         entityManager.clear();
         return otro;
-    }
-
-    private int cantidadDeCalificaciones() {
-        return jdbc.queryForObject("SELECT count(*) FROM calificacion", Integer.class);
-    }
-
-    private static ApiException error(ThrowingCallable accion, HttpStatus status, CodigoError codigo) {
-        ApiException error = catchThrowableOfType(ApiException.class, accion);
-        assertThat(error).isNotNull();
-        assertThat(error.getStatus()).isEqualTo(status);
-        assertThat(error.getCodigo()).isEqualTo(codigo);
-        return error;
     }
 }

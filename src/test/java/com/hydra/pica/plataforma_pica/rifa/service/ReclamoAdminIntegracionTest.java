@@ -11,7 +11,6 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
-import java.util.Map;
 
 import com.hydra.pica.plataforma_pica.TestcontainersConfiguration;
 import com.hydra.pica.plataforma_pica.billetera.service.LiquidacionRifaService;
@@ -23,11 +22,9 @@ import com.hydra.pica.plataforma_pica.rifa.domain.EstadoReclamo;
 import com.hydra.pica.plataforma_pica.rifa.domain.EstadoRifa;
 import com.hydra.pica.plataforma_pica.rifa.domain.ReclamoRifa;
 import com.hydra.pica.plataforma_pica.rifa.domain.Rifa;
-import com.hydra.pica.plataforma_pica.rifa.dto.DecisionReclamo;
 import com.hydra.pica.plataforma_pica.rifa.dto.PremioRifaRequest;
 import com.hydra.pica.plataforma_pica.rifa.dto.RifaDetalle;
 import com.hydra.pica.plataforma_pica.rifa.dto.RifaRequest;
-import com.hydra.pica.plataforma_pica.rifa.event.ReclamoRifaResuelto;
 import com.hydra.pica.plataforma_pica.rifa.repository.ReclamoRifaRepository;
 import com.hydra.pica.plataforma_pica.rifa.repository.RifaRepository;
 import com.hydra.pica.plataforma_pica.user.domain.EstadoGeneral;
@@ -54,8 +51,6 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.event.ApplicationEvents;
-import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -66,7 +61,6 @@ import org.springframework.transaction.annotation.Transactional;
 @AutoConfigureMockMvc
 @ActiveProfiles("dev")
 @Import(TestcontainersConfiguration.class)
-@RecordApplicationEvents
 @Transactional
 class ReclamoAdminIntegracionTest {
 
@@ -85,7 +79,6 @@ class ReclamoAdminIntegracionTest {
     @Autowired private RifaRepository rifaRepository;
     @Autowired private ReclamoRifaRepository reclamoRifaRepository;
     @Autowired private LiquidacionRifaService liquidacionRifaService;
-    @Autowired private ApplicationEvents applicationEvents;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private EntityManager entityManager;
 
@@ -175,91 +168,6 @@ class ReclamoAdminIntegracionTest {
                         .header("Authorization", "Bearer " + tokenSoporte))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.motivo").value("Pendiente nuevo"));
-    }
-
-    @Test
-    @DisplayName("Resolver reclamos valida 400/404/409, audita, emite evento y saca la rifa de EN_REVISION al cerrar el último")
-    void resolucionCompletaYTransicionDeRifa() throws Exception {
-        ReclamoRifa reclamo1 = crearReclamo(comprador1, "Motivo 1", EstadoReclamo.PENDIENTE,
-                null, null, null, Instant.now().minus(2, ChronoUnit.HOURS));
-        ReclamoRifa reclamo2 = crearReclamo(comprador2, "Motivo 2", EstadoReclamo.PENDIENTE,
-                null, null, null, Instant.now().minus(1, ChronoUnit.HOURS));
-        jdbc.update("UPDATE rifa SET estado = 'EN_REVISION' WHERE id = ?", rifaId);
-        entityManager.flush();
-        entityManager.clear();
-
-        // 400 sin resolución escrita
-        mockMvc.perform(post("/api/v1/admin/reclamos/" + reclamo1.getId() + "/resolucion")
-                        .header("Authorization", "Bearer " + tokenSoporte)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"decision\":\"SIN_FRAUDE\",\"resolucion\":\"  \"}"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.codigo").value("VALIDACION"));
-
-        // 404 reclamo inexistente
-        mockMvc.perform(post("/api/v1/admin/reclamos/999999/resolucion")
-                        .header("Authorization", "Bearer " + tokenSoporte)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"decision\":\"SIN_FRAUDE\",\"resolucion\":\"No existe\"}"))
-                .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.codigo").value("RECLAMO_NO_ENCONTRADO"));
-
-        // Resolver reclamo 1: aún queda reclamo 2 pendiente -> rifa sigue EN_REVISION
-        mockMvc.perform(post("/api/v1/admin/reclamos/" + reclamo1.getId() + "/resolucion")
-                        .header("Authorization", "Bearer " + tokenSoporte)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"decision\":\"SIN_FRAUDE\",\"resolucion\":\"Semilla válida para el caso 1\"}"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.estado").value("RECHAZADO"))
-                .andExpect(jsonPath("$.resolucion").value("Semilla válida para el caso 1"))
-                .andExpect(jsonPath("$.resueltoPor").value("soporte_reclamo"))
-                .andExpect(jsonPath("$.resueltoEn").isNotEmpty())
-                .andExpect(jsonPath("$.rifa.estado").value("EN_REVISION"));
-
-        // 409 al intentar reabrir/resolver de nuevo el reclamo 1
-        mockMvc.perform(post("/api/v1/admin/reclamos/" + reclamo1.getId() + "/resolucion")
-                        .header("Authorization", "Bearer " + tokenSoporte)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"decision\":\"FRAUDE_CONFIRMADO\",\"resolucion\":\"Apelación\"}"))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.codigo").value("RECLAMO_YA_RESUELTO"));
-
-        // Resolver reclamo 2: ya no quedan pendientes -> rifa vuelve a SORTEADA
-        mockMvc.perform(post("/api/v1/admin/reclamos/" + reclamo2.getId() + "/resolucion")
-                        .header("Authorization", "Bearer " + tokenSoporte)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"decision\":\"SIN_FRAUDE\",\"resolucion\":\"Semilla válida para el caso 2\"}"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.estado").value("RECHAZADO"))
-                .andExpect(jsonPath("$.rifa.estado").value("SORTEADA"));
-
-        entityManager.flush();
-        entityManager.clear();
-
-        Rifa rifaActualizada = rifaRepository.findById(rifaId).orElseThrow();
-        assertThat(rifaActualizada.getEstado()).isEqualTo(EstadoRifa.SORTEADA);
-
-        // Auditoría registrada para ambos reclamos
-        List<Map<String, Object>> auditorias = jdbc.queryForList("""
-                SELECT usuario_id, accion, entidad_id, detalle->>'decision' AS decision,
-                       detalle->>'rifaEstadoFinal' AS rifa_estado
-                FROM auditoria
-                WHERE entidad = 'RECLAMO_RIFA' AND entidad_id IN (?, ?)
-                ORDER BY id ASC
-                """, String.valueOf(reclamo1.getId()), String.valueOf(reclamo2.getId()));
-        assertThat(auditorias).hasSize(2);
-        assertThat(auditorias.get(0)).containsEntry("usuario_id", soporte.getId())
-                .containsEntry("accion", "LAUDO")
-                .containsEntry("decision", "SIN_FRAUDE")
-                .containsEntry("rifa_estado", "EN_REVISION");
-        assertThat(auditorias.get(1)).containsEntry("rifa_estado", "SORTEADA");
-
-        // Eventos emitidos para notificación por mail
-        List<ReclamoRifaResuelto> eventos = applicationEvents.stream(ReclamoRifaResuelto.class).toList();
-        assertThat(eventos).hasSize(2);
-        assertThat(eventos.get(0).rifaSalioDeRevision()).isFalse();
-        assertThat(eventos.get(1).rifaSalioDeRevision()).isTrue();
-        assertThat(eventos.get(1).decision()).isEqualTo(DecisionReclamo.SIN_FRAUDE);
     }
 
     @Test

@@ -13,13 +13,17 @@ import java.util.Set;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hydra.pica.plataforma_pica.common.config.AdminConfig.AdminProperties;
+import com.hydra.pica.plataforma_pica.common.error.ApiException;
 import com.hydra.pica.plataforma_pica.common.error.CodigoError;
 import com.hydra.pica.plataforma_pica.common.error.NoEncontradoException;
 import com.hydra.pica.plataforma_pica.control.service.BloqueoService;
 import com.hydra.pica.plataforma_pica.user.domain.EstadoGeneral;
 import com.hydra.pica.plataforma_pica.user.domain.EstadoUsuario;
 import com.hydra.pica.plataforma_pica.user.domain.Persona;
+import com.hydra.pica.plataforma_pica.user.domain.Rol;
 import com.hydra.pica.plataforma_pica.user.domain.Usuario;
+import com.hydra.pica.plataforma_pica.user.domain.UsuarioRol;
+import com.hydra.pica.plataforma_pica.user.dto.RolMinimo;
 import com.hydra.pica.plataforma_pica.user.dto.UsuarioCreateRequest;
 import com.hydra.pica.plataforma_pica.user.dto.UsuarioCreateRequest.EstadoAlta;
 import com.hydra.pica.plataforma_pica.user.dto.UsuarioDetalle;
@@ -32,6 +36,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpStatus;
+import org.springframework.test.util.ReflectionTestUtils;
 
 @ExtendWith(MockitoExtension.class)
 class UsuarioAdminServiceTest {
@@ -129,6 +135,45 @@ class UsuarioAdminServiceTest {
                 .isInstanceOfSatisfying(NoEncontradoException.class,
                         e -> assertThat(e.getCodigo()).isEqualTo(CodigoError.USUARIO_NO_ENCONTRADO));
         verifyNoInteractions(personaRepository);
+    }
+
+    @Test
+    @DisplayName("Nadie nace bloqueado: el alta con estado BLOQUEADO es 400 BLOQUEO_POR_ENDPOINT_PROPIO y no crea nada")
+    void elAltaNoAceptaUnUsuarioBloqueado() {
+        UsuarioCreateRequest bloqueado = new UsuarioCreateRequest(
+                "nuevo", "nuevo@example.com", "Password1", null, EstadoAlta.BLOQUEADO, 10L, List.of());
+
+        assertThatThrownBy(() -> servicio.crear(bloqueado))
+                .isInstanceOfSatisfying(ApiException.class, e -> {
+                    assertThat(e.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+                    assertThat(e.getCodigo()).isEqualTo(CodigoError.BLOQUEO_POR_ENDPOINT_PROPIO);
+                });
+        verifyNoInteractions(usuarioService);
+    }
+
+    @Test
+    @DisplayName("Reemplazar los roles devuelve el detalle con los roles nuevos ordenados y marca al Admin como protegido")
+    void elEndpointDevuelveElDetalleConLosRolesNuevos() {
+        Usuario admin = usuario("admin", EstadoUsuario.ACTIVO, persona("Admin", "Sistema"));
+        ReflectionTestUtils.setField(admin, "id", 1L);
+        admin.getRoles().add(new UsuarioRol(admin, rol(1L, "SUPER_USUARIO")));
+        admin.getRoles().add(new UsuarioRol(admin, rol(5L, "SOPORTE")));
+        when(usuarioRolService.reemplazarRoles(1L, List.of(1L, 5L))).thenReturn(admin);
+
+        UsuarioDetalle detalle = servicio.reemplazarRoles(1L, List.of(1L, 5L));
+
+        assertThat(detalle.id()).isEqualTo(1L);
+        assertThat(detalle.protegido()).isTrue();
+        assertThat(detalle.persona().apellidos()).isEqualTo("Sistema");
+        assertThat(detalle.roles()).extracting(RolMinimo::nombre).containsExactly("SOPORTE", "SUPER_USUARIO");
+    }
+
+    private static Rol rol(Long id, String nombre) {
+        Rol rol = new Rol();
+        ReflectionTestUtils.setField(rol, "id", id);
+        rol.setNombre(nombre);
+        rol.setNombreAmigable(nombre);
+        return rol;
     }
 
     private static Persona persona(String nombres, String apellidos) {

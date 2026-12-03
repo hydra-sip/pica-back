@@ -20,10 +20,7 @@ import com.hydra.pica.plataforma_pica.TestcontainersConfiguration;
 import com.hydra.pica.plataforma_pica.common.email.EmailService;
 import com.hydra.pica.plataforma_pica.common.security.JwtService;
 import com.hydra.pica.plataforma_pica.notificacion.aviso.AvisoCheckinAbierto;
-import com.hydra.pica.plataforma_pica.partido.dto.ResultadoRequest;
-import com.hydra.pica.plataforma_pica.partido.service.CheckinService;
 import com.hydra.pica.plataforma_pica.partido.service.ProgramacionService;
-import com.hydra.pica.plataforma_pica.partido.service.ResultadoService;
 import com.hydra.pica.plataforma_pica.rifa.domain.EstadoReclamo;
 import com.hydra.pica.plataforma_pica.rifa.domain.ReclamoRifa;
 import com.hydra.pica.plataforma_pica.rifa.dto.PremioRifaRequest;
@@ -51,8 +48,10 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Las seis pruebas de aceptación de HU-808 (T808-2) de punta a punta, contra Postgres. Sin {@code @Transactional} a
- * propósito: los avisos salen AFTER_COMMIT, y con el rollback del test no saldría ninguno. Cada test arma sus usuarios.
+ * Pruebas de aceptación de HU-808 (T808-2) de punta a punta, contra Postgres: el rival al sortear la llave, la apertura
+ * del check-in y el reclamo de rifa. El rival de la final, el inicio del cruce y el reintegro por fraude están en
+ * {@code AvisosDelCruceTest} y {@code AvisosDelReclamoTest}. Sin {@code @Transactional} a propósito: los avisos salen
+ * AFTER_COMMIT, y con el rollback del test no saldría ninguno. Cada test arma sus usuarios.
  * Las compras de la rifa se cobran del saldo (como en LiberacionReclamoIntegracionTest), para que haya plata que
  * liberar o devolver. Las notificaciones se entregan en el hilo del test ({@code app.notificaciones.sincronico}); que lleguen por WebSocket
  * en menos de 5 segundos lo prueba {@link NotificacionesWebSocketIntegracionTest}.
@@ -69,10 +68,8 @@ class AvisosHU808IntegracionTest {
 
     @Autowired private EscenarioTorneo escenario;
     @Autowired private TransactionTemplate transaccion;
-    @Autowired private ResultadoService resultadoService;
     @Autowired private TorneoService torneoService;
     @Autowired private ProgramacionService programacionService;
-    @Autowired private CheckinService checkinService;
     @Autowired private AvisoCheckinAbierto avisoCheckinAbierto;
     @Autowired private RifaService rifaService;
     @Autowired private VentaRifaService ventaRifaService;
@@ -110,26 +107,6 @@ class AvisosHU808IntegracionTest {
         verify(emailService).enviarAviso(eq(email(local)), eq("Tu rival en Semifinal: " + nombre(visitante)), anyString());
     }
 
-    @Test
-    @DisplayName("cuando el ganador llega a la final se avisa a los dos finalistas recién con el rival definido")
-    void alAvanzarSeAvisaElRivalDeLaFinal() {
-        Torneo t = torneo(4);
-        Long ganador1 = escenario.jugador(t.semi1, "LOCAL");
-        Long perdedor1 = escenario.jugador(t.semi1, "VISITANTE");
-        Long ganador2 = escenario.jugador(t.semi2, "LOCAL");
-
-        ganar(t.semi1);
-        // la final todavía no tiene el otro lado: nada nuevo
-        assertThat(notificaciones(ganador1)).hasSize(1);
-
-        ganar(t.semi2);
-        assertThat(notificaciones(ganador1)).hasSize(2).last()
-                .satisfies(n -> assertThat((String) n.get("titulo")).isEqualTo("Tu rival en Final: " + nombre(ganador2)));
-        assertThat(notificaciones(ganador2)).hasSize(2).last()
-                .satisfies(n -> assertThat((String) n.get("titulo")).isEqualTo("Tu rival en Final: " + nombre(ganador1)));
-        assertThat(notificaciones(perdedor1)).hasSize(1);
-    }
-
     // --- check-in e inicio del cruce -----------------------------------------------------------
 
     @Test
@@ -152,24 +129,6 @@ class AvisosHU808IntegracionTest {
                     });
         }
         assertThat(notificaciones(deOtroPartido)).noneMatch(n -> "CHECKIN_ABIERTO".equals(n.get("tipo")));
-    }
-
-    @Test
-    @DisplayName("con el segundo check-in empieza el cruce y se avisa a los dos lados; con el primero todavía no")
-    void inicioDelCruceAvisaAAmbos() {
-        Torneo t = torneoConCheckinAbierto();
-        Long local = escenario.jugador(t.semi1, "LOCAL");
-        Long visitante = escenario.jugador(t.semi1, "VISITANTE");
-
-        checkinService.hacer(local, t.semi1);
-        assertThat(notificaciones(local)).noneMatch(n -> "CRUCE_INICIADO".equals(n.get("tipo")));
-
-        checkinService.hacer(visitante, t.semi1);
-        for (Long jugador : List.of(local, visitante)) {
-            assertThat(notificaciones(jugador)).filteredOn(n -> "CRUCE_INICIADO".equals(n.get("tipo"))).hasSize(1);
-        }
-        assertThat(notificaciones(escenario.jugador(t.semi2, "LOCAL")))
-                .noneMatch(n -> "CRUCE_INICIADO".equals(n.get("tipo")));
     }
 
     // --- reclamo de rifa ---------------------------------------------------------------------
@@ -202,25 +161,6 @@ class AvisosHU808IntegracionTest {
         assertThat(notificaciones(r.ajeno.getId())).isEmpty();
     }
 
-    @Test
-    @DisplayName("con fraude confirmado cada comprador recibe el aviso del reintegro con lo que se le devolvió")
-    void reclamoConFraude() throws Exception {
-        Rifa r = rifaSorteadaConReclamo();
-
-        resolver(r, "FRAUDE_CONFIRMADO", "El organizador conocía la semilla antes del cierre");
-        liberar(r);
-
-        for (Usuario comprador : List.of(r.reclamante, r.ganador)) {
-            assertThat(notificaciones(comprador.getId())).hasSize(2).last().satisfies(n -> {
-                assertThat((String) n.get("titulo")).isEqualTo("Se acreditaron $ 550,00 en tu billetera");
-                assertThat((String) n.get("cuerpo")).contains("te devolvimos lo que pagaste");
-            });
-        }
-        assertThat(notificaciones(r.organizador.getId())).singleElement()
-                .satisfies(n -> assertThat((String) n.get("cuerpo")).contains("Fraude confirmado"));
-        assertThat(notificaciones(r.ajeno.getId())).isEmpty();
-    }
-
     // --- escenarios ----------------------------------------------------------------------------
 
     private record Torneo(Long id, Long organizador, Long arbitro, Long semi1, Long semi2) {
@@ -246,11 +186,6 @@ class AvisosHU808IntegracionTest {
         programacionService.programar(t.organizador, t.semi1,
                 Instant.now().plus(25, ChronoUnit.MINUTES).truncatedTo(ChronoUnit.SECONDS));
         return t;
-    }
-
-    private void ganar(Long partido) {
-        resultadoService.cargar(escenario.jugador(partido, "LOCAL"), partido, new ResultadoRequest(2, 0, null, null));
-        resultadoService.aceptar(escenario.jugador(partido, "VISITANTE"), partido);
     }
 
     private record Rifa(Long id, String titulo, Long reclamo, Usuario organizador, Usuario ganador, Usuario reclamante,

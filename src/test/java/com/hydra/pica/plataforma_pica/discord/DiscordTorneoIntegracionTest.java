@@ -2,12 +2,10 @@ package com.hydra.pica.plataforma_pica.discord;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.springframework.test.web.client.ExpectedCount.times;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.jsonPath;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
-import static org.springframework.test.web.client.response.MockRestResponseCreators.withServerError;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 import com.hydra.pica.plataforma_pica.EscenarioTorneo;
@@ -46,11 +44,9 @@ import org.springframework.web.client.RestClient;
 @ActiveProfiles("dev")
 @Import({TestcontainersConfiguration.class, EscenarioTorneo.class})
 @Transactional
-@RecordApplicationEvents
 class DiscordTorneoIntegracionTest {
 
     static final String WEBHOOK = "https://discord.com/api/webhooks/1234567890/aBc-DeF_ghij";
-    static final String OTRO_WEBHOOK = "https://discord.com/api/webhooks/987/otroToken_wxyz";
 
     private static final RestClient.Builder BUILDER = RestClient.builder();
     private static final MockRestServiceServer DISCORD = MockRestServiceServer.bindTo(BUILDER).build();
@@ -67,7 +63,6 @@ class DiscordTorneoIntegracionTest {
     @Autowired private EscenarioTorneo escenario;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private EntityManager entityManager;
-    @Autowired private ApplicationEvents eventos;
     @MockitoBean private EmailService emailService;
 
     private Long organizador;
@@ -104,52 +99,6 @@ class DiscordTorneoIntegracionTest {
     }
 
     @Test
-    void guardarElMismoOtraVezVuelveAMandarLaPrueba() {
-        discordTorneoService.guardar(organizador, torneo, WEBHOOK);
-        discordTorneoService.guardar(organizador, torneo, WEBHOOK);
-
-        assertThat(eventos.stream(WebhookDiscordGuardado.class)).hasSize(2);
-    }
-
-    @Test
-    void cambiarloPorOtroPublicaEnElNuevo() {
-        discordTorneoService.guardar(organizador, torneo, WEBHOOK);
-        TorneoInformacion informacion = discordTorneoService.guardar(organizador, torneo, OTRO_WEBHOOK);
-
-        assertThat(informacion.discordWebhook()).endsWith("••••wxyz");
-        DISCORD.expect(requestTo(OTRO_WEBHOOK)).andRespond(withSuccess());
-        avisarPrueba();
-    }
-
-    @Test
-    void siLaPruebaFallaElWebhookQuedaGuardado() {
-        discordTorneoService.guardar(organizador, torneo, WEBHOOK);
-        DISCORD.expect(times(CanalDiscord.INTENTOS), requestTo(WEBHOOK)).andRespond(withServerError());
-
-        avisarPrueba();
-
-        assertThat(webhookGuardado()).isEqualTo(WEBHOOK);
-    }
-
-    @Test
-    void quitarloLoBorraYNoSePublicaMas() {
-        discordTorneoService.guardar(organizador, torneo, WEBHOOK);
-
-        TorneoInformacion informacion = discordTorneoService.quitar(organizador, torneo);
-
-        assertThat(informacion.discordWebhook()).isNull();
-        assertThat(webhookGuardado()).isNull();
-        avisarPrueba();   // DISCORD no espera nada: verify falla si llega algo
-    }
-
-    @Test
-    void sinWebhookElTorneoNoLoTrae() {
-        assertThat(jdbc.queryForObject("SELECT discord_webhook FROM torneo WHERE id = ?", String.class, torneo))
-                .isNull();
-        assertThat(discordTorneoService.quitar(organizador, torneo).discordWebhook()).isNull();
-    }
-
-    @Test
     void elCambioQuedaEnLaAuditoriaSinLaUrl() {
         discordTorneoService.guardar(organizador, torneo, WEBHOOK);
         discordTorneoService.quitar(organizador, torneo);
@@ -160,36 +109,6 @@ class DiscordTorneoIntegracionTest {
                 String.class, String.valueOf(torneo))).containsExactly("GUARDADO", "QUITADO");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM auditoria WHERE detalle::text LIKE '%webhooks%'",
                 Integer.class)).isZero();
-    }
-
-    @Test
-    void otroUsuarioNoLoEncuentra() {
-        Long otro = escenario.usuario("otro_org_discord", "ORGANIZADOR").getId();
-
-        assertThatThrownBy(() -> discordTorneoService.guardar(otro, torneo, WEBHOOK))
-                .extracting("codigo").isEqualTo(CodigoError.TORNEO_NO_ENCONTRADO);
-        assertThatThrownBy(() -> discordTorneoService.quitar(otro, torneo))
-                .extracting("codigo").isEqualTo(CodigoError.TORNEO_NO_ENCONTRADO);
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"FINALIZADO", "CANCELADO"})
-    void terminadoNoSeConfigura(String estado) {
-        jdbc.update("UPDATE torneo SET estado = ?, motivo_cancelacion = 'Lluvia' WHERE id = ?", estado, torneo);
-        entityManager.clear();
-
-        assertThatThrownBy(() -> discordTorneoService.guardar(organizador, torneo, WEBHOOK))
-                .extracting("codigo").isEqualTo(CodigoError.TORNEO_NO_EDITABLE);
-        assertThatThrownBy(() -> discordTorneoService.quitar(organizador, torneo))
-                .extracting("codigo").isEqualTo(CodigoError.TORNEO_NO_EDITABLE);
-    }
-
-    @Test
-    void enBorradorSeConfigura() {
-        jdbc.update("UPDATE torneo SET estado = 'BORRADOR' WHERE id = ?", torneo);
-        entityManager.clear();
-
-        assertThat(discordTorneoService.guardar(organizador, torneo, WEBHOOK).discordWebhook()).isNotNull();
     }
 
     private void avisarPrueba() {

@@ -11,9 +11,6 @@ import java.util.Map;
 
 import com.hydra.pica.plataforma_pica.EscenarioTorneo;
 import com.hydra.pica.plataforma_pica.TestcontainersConfiguration;
-import com.hydra.pica.plataforma_pica.billetera.domain.EstadoCustodia;
-import com.hydra.pica.plataforma_pica.billetera.dto.ComprobantePago;
-import com.hydra.pica.plataforma_pica.billetera.service.ComprobanteService;
 import com.hydra.pica.plataforma_pica.billetera.service.ControlDeBalance;
 import com.hydra.pica.plataforma_pica.billetera.service.CustodiaService;
 import com.hydra.pica.plataforma_pica.common.error.ApiException;
@@ -54,7 +51,6 @@ class RechazoReprogramacionIntegracionTest {
     @Autowired private CancelacionTorneoService cancelacionService;
     @Autowired private PagoInscripcionService pagoInscripcionService;
     @Autowired private CustodiaService custodiaService;
-    @Autowired private ComprobanteService comprobanteService;
     @Autowired private ControlDeBalance controlDeBalance;
     @Autowired private EscenarioTorneo escenario;
     @Autowired private JdbcTemplate jdbc;
@@ -92,6 +88,10 @@ class RechazoReprogramacionIntegracionTest {
         // pagó 1100 de 5000: vuelven los 1000 de la inscripción; los 100 de gastos siguen retenidos en la custodia
         assertBilletera(jugador[0], "4900.00", "100.00");
         assertThat(custodiaService.recaudadoDelTorneo(torneo)).isEqualByComparingTo("2000.00");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM auditoria WHERE accion = 'REINTEGRO' AND entidad_id = ?",
+                Long.class, String.valueOf(torneo))).isEqualTo(1);
+        assertThat(reprogramacionService.historial(torneo)).singleElement()
+                .satisfies(r -> assertThat(r.rechazos()).isEqualTo(1));
     }
 
     @Test
@@ -112,75 +112,12 @@ class RechazoReprogramacionIntegracionTest {
     }
 
     @Test
-    void liberaElLugarYQuedaEnLaAuditoria() {
-        rechazoService.rechazar(jugador[0], inscripcion[0]);
-
-        entityManager.flush();
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM inscripcion WHERE torneo_id = ? AND estado = 'CONFIRMADA'",
-                Long.class, torneo)).isEqualTo(2);
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM auditoria WHERE accion = 'REINTEGRO' AND entidad_id = ?",
-                Long.class, String.valueOf(torneo))).isEqualTo(1);
-        assertThat(detalleDelRechazo(inscripcion[0])).contains("\"bajoElMinimo\": false", "\"reintegrado\": 1000.00");
-        assertThat(reprogramacionService.historial(torneo)).singleElement()
-                .satisfies(r -> assertThat(r.rechazos()).isEqualTo(1));
-    }
-
-    @Test
-    void siQuedanMenosQueElMinimoSeAvisaPeroNoSeCancela() {
-        rechazoService.rechazar(jugador[0], inscripcion[0]);
-        rechazoService.rechazar(jugador[1], inscripcion[1]);
-
-        entityManager.flush();
-        assertThat(detalleDelRechazo(inscripcion[1])).contains("\"bajoElMinimo\": true");
-        assertThat(jdbc.queryForObject("SELECT estado FROM torneo WHERE id = ?", String.class, torneo))
-                .isEqualTo("INSCRIPCION_ABIERTA");
-    }
-
-    @Test
-    void repetirElPedidoNoDevuelveDosVeces() {
-        rechazoService.rechazar(jugador[0], inscripcion[0]);
-
-        assertError(() -> rechazoService.rechazar(jugador[0], inscripcion[0]), HttpStatus.CONFLICT,
-                CodigoError.INSCRIPCION_NO_EDITABLE);
-        entityManager.flush();
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM movimiento WHERE inscripcion_id = ? AND tipo = 'REINTEGRO'",
-                Long.class, inscripcion[0])).isEqualTo(1);
-    }
-
-    @Test
-    void fueraDelPlazoNoSeRechaza() {
-        jdbc.update("UPDATE reprogramacion SET rechazo_hasta = now() - interval '1 minute' WHERE torneo_id = ?",
-                torneo);
-        entityManager.clear();
-
-        assertError(() -> rechazoService.rechazar(jugador[0], inscripcion[0]), HttpStatus.CONFLICT,
-                CodigoError.PLAZO_RECHAZO_VENCIDO);
-    }
-
-    @Test
     void conElPlazoYaResueltoNoSeRechaza() {
         jdbc.update("UPDATE reprogramacion SET plazo_procesado_en = now() WHERE torneo_id = ?", torneo);
         entityManager.clear();
 
         assertError(() -> rechazoService.rechazar(jugador[0], inscripcion[0]), HttpStatus.CONFLICT,
                 CodigoError.PLAZO_RECHAZO_VENCIDO);
-    }
-
-    @Test
-    void quienSeInscribioConLaNuevaFechaYaPublicadaNoLaPuedeRechazar() {
-        Long nuevo = escenario.usuario("jug_rech_nuevo", "PARTICIPANTE").getId();
-        cargar(nuevo);
-        long posterior = inscripcion(torneo, nuevo);
-        jdbc.update("UPDATE inscripcion SET creado_en = ? WHERE id = ?",
-                java.sql.Timestamp.from(Instant.now().plusSeconds(1)), posterior);
-        entityManager.clear();
-        pagoInscripcionService.pagar(nuevo, posterior);
-
-        assertError(() -> rechazoService.rechazar(nuevo, posterior), HttpStatus.CONFLICT,
-                CodigoError.INSCRIPCION_POSTERIOR_A_REPROGRAMACION);
-        entityManager.flush();
-        assertThat(jdbc.queryForObject("SELECT estado FROM inscripcion WHERE id = ?", String.class, posterior))
-                .isEqualTo("CONFIRMADA");
     }
 
     @Test
@@ -221,17 +158,6 @@ class RechazoReprogramacionIntegracionTest {
     }
 
     @Test
-    void elComprobanteSigueMostrandoElPagoConLaCustodiaReintegrada() {
-        rechazoService.rechazar(jugador[0], inscripcion[0]);
-
-        ComprobantePago comprobante = comprobanteService.deInscripcion(jugador[0], inscripcion[0]);
-
-        assertThat(comprobante.monto()).isEqualByComparingTo("1000.00");
-        assertThat(comprobante.gastosAdministrativos()).isEqualByComparingTo("100.00");
-        assertThat(comprobante.custodia()).isEqualTo(EstadoCustodia.REINTEGRADA);
-    }
-
-    @Test
     void siDespuesSeCancelaElTorneoQuienRechazoRecuperaLosGastosYTodoCierra() {
         rechazoService.rechazar(jugador[0], inscripcion[0]);
 
@@ -244,11 +170,6 @@ class RechazoReprogramacionIntegracionTest {
     }
 
     // --- ayudas -------------------------------------------------------------------------------------
-
-    private String detalleDelRechazo(long inscripcionId) {
-        return jdbc.queryForObject("SELECT detalle::text FROM auditoria WHERE accion = 'REPROGRAMACION' "
-                + "AND entidad = 'INSCRIPCION' AND entidad_id = ?", String.class, String.valueOf(inscripcionId));
-    }
 
     private void assertBalanceCero() {
         entityManager.flush();

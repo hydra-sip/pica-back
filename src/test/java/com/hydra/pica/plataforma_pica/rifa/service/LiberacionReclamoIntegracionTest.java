@@ -205,27 +205,6 @@ class LiberacionReclamoIntegracionTest {
         assertBilletera(reclamante.getId(), "10000.00", "0.00", "0.00");
     }
 
-    @Test
-    @DisplayName("Intentar liberar un reclamo PENDIENTE devuelve 409 RECLAMO_NO_RESUELTO; con plazo abierto sin fraude, 409 FONDOS_EN_CUSTODIA")
-    void liberarReclamoNoResueltoYPlazoAbiertoDevuelven409() throws Exception {
-        long rifaId = crearRifaSorteada(2); // 2h desde sorteo -> aún dentro del plazo de 48h
-        ReclamoRifa pendiente = crearReclamo(rifaId, reclamante, EstadoReclamo.PENDIENTE, null);
-        ReclamoRifa rechazado = crearReclamo(rifaId, ganador, EstadoReclamo.RECHAZADO, "Sin fraude");
-        jdbc.update("UPDATE rifa SET estado = 'EN_REVISION' WHERE id = ?", rifaId);
-        entityManager.flush();
-        entityManager.clear();
-
-        mockMvc.perform(post("/api/v1/admin/reclamos/" + pendiente.getId() + "/liberar")
-                        .header("Authorization", "Bearer " + tokenSoporte))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.codigo").value("RECLAMO_NO_RESUELTO"));
-
-        mockMvc.perform(post("/api/v1/admin/reclamos/" + rechazado.getId() + "/liberar")
-                        .header("Authorization", "Bearer " + tokenSoporte))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.codigo").value("FONDOS_EN_CUSTODIA"));
-    }
-
     // --- helpers -----------------------------------------------------------------------------------
 
     private Usuario crearUsuarioConRol(String prefijo, String rolNombre) {

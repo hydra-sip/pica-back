@@ -1,7 +1,9 @@
 package com.hydra.pica.plataforma_pica.common.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.math.BigDecimal;
 import java.math.BigInteger;
 
 import com.hydra.pica.plataforma_pica.common.config.CriptoConfig.CriptoProperties;
@@ -38,5 +40,15 @@ class CriptoConfigTest {
                     .run(ctx -> assertThat(ctx).hasFailed()
                             .getFailure().rootCause().hasMessageContaining("app.cripto.wei-por-peso"));
         }
+    }
+
+    @Test
+    void weiParaConMasDeDosDecimalesLanzaArithmeticException() {
+        contexto.run(ctx -> {
+            CriptoProperties cripto = ctx.getBean(CriptoProperties.class);
+
+            assertThatThrownBy(() -> cripto.weiPara(new BigDecimal("10.001")))
+                    .isInstanceOf(ArithmeticException.class);
+        });
     }
 }

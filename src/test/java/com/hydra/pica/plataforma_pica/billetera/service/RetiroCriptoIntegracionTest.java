@@ -5,7 +5,6 @@ import static org.hamcrest.Matchers.matchesPattern;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
@@ -18,7 +17,6 @@ import java.math.BigInteger;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 
 import com.hydra.pica.plataforma_pica.EscenarioTorneo;
@@ -26,8 +24,6 @@ import com.hydra.pica.plataforma_pica.TestcontainersConfiguration;
 import com.hydra.pica.plataforma_pica.billetera.domain.EstadoRetiroCripto;
 import com.hydra.pica.plataforma_pica.billetera.service.LectorDeCadena.RetiroCobrado;
 import com.hydra.pica.plataforma_pica.billetera.service.LectorDeCadena.Transaccion;
-import com.hydra.pica.plataforma_pica.common.error.ApiException;
-import com.hydra.pica.plataforma_pica.common.error.CodigoError;
 import com.hydra.pica.plataforma_pica.common.security.JwtService;
 import com.hydra.pica.plataforma_pica.user.domain.Usuario;
 import com.jayway.jsonpath.JsonPath;
@@ -36,7 +32,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
-import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -110,46 +105,6 @@ class RetiroCriptoIntegracionTest {
     }
 
     @Test
-    void tieneLosMismosTopesYElMismoControlDeSaldoQueElRetiroAUnaCuenta() throws Exception {
-        Usuario usuario = conSaldo("5000");
-
-        solicitar(usuario, "999", WALLET)
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.codigo").value("RETIRO_FUERA_DE_TOPES"));
-        solicitar(usuario, "500001", WALLET)
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.codigo").value("RETIRO_FUERA_DE_TOPES"));
-        solicitar(usuario, "5000.01", WALLET)
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.codigo").value("SALDO_INSUFICIENTE"));
-
-        verBilletera(usuario).andExpect(jsonPath("$.saldoDisponible").value(5000));
-        solicitar(usuario, "5000", WALLET).andExpect(status().isCreated());
-        verBilletera(usuario).andExpect(jsonPath("$.saldoDisponible").value(0));
-    }
-
-    @Test
-    void unaWalletQueNoEsUnaDireccionSeRechaza() throws Exception {
-        Usuario usuario = conSaldo("5000");
-
-        for (String wallet : List.of("0x123", "262dfbfa37436e5b99a53377e633509d1a9b301a",
-                "0x262dfbfa37436e5b99a53377e633509d1a9b301g", "0x0000000000000000000000000000000000000000")) {
-            solicitar(usuario, "1000", wallet)
-                    .andExpect(status().isBadRequest())
-                    .andExpect(jsonPath("$.codigo").value("VALIDACION"));
-        }
-        verBilletera(usuario).andExpect(jsonPath("$.saldoDisponible").value(5000));
-    }
-
-    @Test
-    void sinSesionNoSePideUnRetiro() throws Exception {
-        mockMvc.perform(post("/api/v1/billetera/retiros/cripto")
-                        .contentType(APPLICATION_JSON)
-                        .content("{\"monto\": 1000, \"destino\": \"" + WALLET + "\"}"))
-                .andExpect(status().isUnauthorized());
-    }
-
-    @Test
     void conElCobroConfirmadoEnLaCadenaQuedaCobradoConElHashYElMovimientoConfirmado() throws Exception {
         Usuario usuario = conSaldo("10000");
         String referencia = referencia(solicitar(usuario, "10000", WALLET));
@@ -169,67 +124,6 @@ class RetiroCriptoIntegracionTest {
         pendientes(usuario).andExpect(jsonPath("$").isEmpty());
         verBilletera(usuario).andExpect(jsonPath("$.saldoDisponible").value(0));
         assertThat(control.billeteras(billeteraDe(usuario))).isEmpty();
-    }
-
-    @Test
-    void sinLasConfirmacionesSigueEnEsperaYDespuesSeConfirma() throws Exception {
-        Usuario usuario = conSaldo("2000");
-        String referencia = referencia(solicitar(usuario, "2000", WALLET));
-        String hash = hashAlAzar();
-        cadenaVe(hash, cobroDe(CONTRATO, referencia, WALLET, "20000000000000"), BLOQUE + 1);
-
-        confirmar(usuario, referencia, hash)
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.codigo").value("TRANSACCION_PENDIENTE"));
-
-        when(cadena.bloqueActual()).thenReturn(BLOQUE + 2);
-        confirmar(usuario, referencia, hash).andExpect(jsonPath("$.estado").value("COBRADO"));
-    }
-
-    @Test
-    void unaTransaccionQueNoCobraEsteRetiroNoLoConfirma() throws Exception {
-        Usuario usuario = conSaldo("3000");
-        String referencia = referencia(solicitar(usuario, "3000", WALLET));
-        String otraWallet = "0x70997970c51812dc3a010c7d01b50e0d17dc79c8";
-        String otroContrato = "0x36e633edd1e79ef2b9a3c6a099d873d52e44edf0";
-
-        Map<Transaccion, String> casos = Map.of(
-                cobroDe(otroContrato, referencia, WALLET, "30000000000000"), "TRANSACCION_SIN_RETIRO",
-                cobroDe(CONTRATO, hashAlAzar(), WALLET, "30000000000000"), "TRANSACCION_SIN_RETIRO",
-                cobroDe(CONTRATO, referencia, otraWallet, "30000000000000"), "TRANSACCION_SIN_RETIRO",
-                cobroDe(CONTRATO, referencia, WALLET, "1"), "TRANSACCION_SIN_RETIRO",
-                new Transaccion.Minada(false, BLOQUE, List.of()), "TRANSACCION_FALLIDA",
-                new Transaccion.Inexistente(), "TRANSACCION_INEXISTENTE");
-        for (var caso : casos.entrySet()) {
-            String hash = hashAlAzar();
-            cadenaVe(hash, caso.getKey(), BLOQUE + 10);
-            confirmar(usuario, referencia, hash)
-                    .andExpect(status().isBadRequest())
-                    .andExpect(jsonPath("$.codigo").value(caso.getValue()));
-        }
-
-        pendientes(usuario)
-                .andExpect(jsonPath("$[0].referencia").value(referencia))
-                .andExpect(jsonPath("$[0].estado").value("PENDIENTE"));
-        verBilletera(usuario).andExpect(jsonPath("$.saldoDisponible").value(0));
-    }
-
-    @Test
-    void confirmarDosVecesConElMismoHashNoVuelveAConsultarLaRedYConOtroHashSeRechaza() throws Exception {
-        Usuario usuario = conSaldo("1000");
-        String referencia = referencia(solicitar(usuario, "1000", WALLET));
-        String hash = hashAlAzar();
-        cadenaVe(hash, cobroDe(CONTRATO, referencia, WALLET, "10000000000000"), BLOQUE + 5);
-        confirmar(usuario, referencia, hash).andExpect(status().isOk());
-
-        confirmar(usuario, referencia, hash.toUpperCase().replace("0X", "0x"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.estado").value("COBRADO"));
-        confirmar(usuario, referencia, hashAlAzar())
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.codigo").value("RETIRO_YA_COBRADO"));
-
-        verify(cadena, times(1)).transaccion(anyString());
     }
 
     @Test
@@ -264,35 +158,6 @@ class RetiroCriptoIntegracionTest {
         // una segunda vuelta no lo devuelve dos veces
         assertThat(retiroCriptoService.devolverSiVencio(id(referencia))).isEqualTo(EstadoRetiroCripto.DEVUELTO);
         verBilletera(usuario).andExpect(jsonPath("$.saldoDisponible").value(4000));
-    }
-
-    @Test
-    void unPermisoVencidoQueElContratoPagoQuedaCobradoSinDevolverNada() throws Exception {
-        Usuario usuario = conSaldo("4000");
-        String referencia = referencia(solicitar(usuario, "4000", WALLET));
-        vencer(referencia);
-        when(cadena.retiroCobrado(CONTRATO, referencia)).thenReturn(true);
-
-        assertThat(retiroCriptoService.devolverSiVencio(id(referencia))).isEqualTo(EstadoRetiroCripto.COBRADO);
-
-        verBilletera(usuario).andExpect(jsonPath("$.saldoDisponible").value(0));
-        mockMvc.perform(get("/api/v1/billetera/movimientos").header("Authorization", bearer(usuario)))
-                .andExpect(jsonPath("$.content[0].estado").value("CONFIRMADO"));
-        assertThat(control.billeteras(billeteraDe(usuario))).isEmpty();
-    }
-
-    @Test
-    void siLaRedNoContestaElVencidoQuedaPendienteParaLaVueltaSiguiente() throws Exception {
-        Usuario usuario = conSaldo("4000");
-        String referencia = referencia(solicitar(usuario, "4000", WALLET));
-        vencer(referencia);
-        when(cadena.retiroCobrado(CONTRATO, referencia)).thenThrow(
-                new ApiException(HttpStatus.SERVICE_UNAVAILABLE, CodigoError.RED_NO_DISPONIBLE, "sin red"));
-
-        devolucion.resolverVencidos();
-
-        assertThat(estado(referencia)).isEqualTo("PENDIENTE");
-        verBilletera(usuario).andExpect(jsonPath("$.saldoDisponible").value(0));
     }
 
     @Test

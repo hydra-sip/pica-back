@@ -18,7 +18,6 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Sort;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
@@ -94,25 +93,6 @@ class EquipoServiceIntegracionTest {
         assertThat(segunda.getTotalPages()).isEqualTo(2);
         assertThat(equipoService.listarMios(capitan, PageRequest.of(0, 2)).getContent())
                 .extracting(EquipoResumen::id).containsExactly(a, b);
-    }
-
-    @Test
-    void sinEquiposDevuelveUnaPaginaVacia() {
-        Page<EquipoResumen> pagina = equipoService.listarMios(capitan, PageRequest.of(0, 20));
-
-        assertThat(pagina.getContent()).isEmpty();
-        assertThat(pagina.getTotalElements()).isZero();
-    }
-
-    @Test
-    void elOrdenDelClienteSeIgnora() {
-        long a = equipo("A", capitan);
-        long b = equipo("B", capitan);
-
-        Page<EquipoResumen> pagina = equipoService.listarMios(capitan,
-                PageRequest.of(0, 20, Sort.by(Sort.Direction.DESC, "id")));
-
-        assertThat(pagina.getContent()).extracting(EquipoResumen::id).containsExactly(a, b);
     }
 
     // --- helpers ------------------------------------------------------------

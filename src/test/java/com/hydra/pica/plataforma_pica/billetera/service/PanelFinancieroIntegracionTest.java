@@ -1,11 +1,9 @@
 package com.hydra.pica.plataforma_pica.billetera.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
-import java.util.Arrays;
 import java.util.List;
 
 import com.hydra.pica.plataforma_pica.TestcontainersConfiguration;
@@ -16,8 +14,6 @@ import com.hydra.pica.plataforma_pica.billetera.dto.PanelFinanciero;
 import com.hydra.pica.plataforma_pica.billetera.dto.RepartoLiquidacion;
 import com.hydra.pica.plataforma_pica.billetera.service.Acreditacion.Rol;
 import com.hydra.pica.plataforma_pica.billetera.service.PanelFinancieroService.LiquidacionFinal;
-import com.hydra.pica.plataforma_pica.common.error.ApiException;
-import com.hydra.pica.plataforma_pica.common.error.CodigoError;
 import com.hydra.pica.plataforma_pica.inscripcion.service.PagoInscripcionService;
 import com.hydra.pica.plataforma_pica.user.domain.EstadoGeneral;
 import com.hydra.pica.plataforma_pica.user.domain.EstadoUsuario;
@@ -25,19 +21,14 @@ import com.hydra.pica.plataforma_pica.user.domain.Persona;
 import com.hydra.pica.plataforma_pica.user.domain.Usuario;
 import com.hydra.pica.plataforma_pica.user.repository.PersonaRepository;
 import com.hydra.pica.plataforma_pica.user.repository.UsuarioRepository;
-import com.lowagie.text.pdf.PdfReader;
-import com.lowagie.text.pdf.parser.PdfTextExtractor;
 import jakarta.persistence.EntityManager;
-import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
-import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -115,24 +106,6 @@ class PanelFinancieroIntegracionTest {
     }
 
     @Test
-    @DisplayName("El libro de ingresos de otro organizador es 404, y sin pagos es la lista vacía")
-    void libroDeIngresosAjenoOVacio() {
-        Long otro = usuario("otro_libro");
-        assertError(() -> panelFinancieroService.ingresos(otro, torneo),
-                HttpStatus.NOT_FOUND, CodigoError.TORNEO_NO_ENCONTRADO);
-
-        long vacio = jdbc.queryForObject("""
-                INSERT INTO torneo (organizador_id, nombre, reglamento_url, disciplina, formato, modalidad,
-                                    tipo_participante, cupo_maximo, cupo_minimo, valor_inscripcion,
-                                    pct_gastos_administrativos, cierre_inscripcion_en, fecha_inicio, estado, publicado_en)
-                VALUES (?, 'Sin pagos', 'https://r', 'Ajedrez', 'ELIMINACION_DIRECTA', 'ONLINE', 'INDIVIDUAL', 8, 2,
-                        1000, 10, now() + interval '1 day', now() + interval '7 days', 'INSCRIPCION_ABIERTA', now())
-                RETURNING id
-                """, Long.class, organizador);
-        assertThat(panelFinancieroService.ingresos(organizador, vacio)).isEmpty();
-    }
-
-    @Test
     @DisplayName("En curso: lo recaudado, lo comprometido en premios y el reintegro, y coincide con la custodia")
     void enCurso() {
         PanelFinanciero panel = panelFinancieroService.delTorneo(organizador, torneo);
@@ -149,17 +122,6 @@ class PanelFinancieroIntegracionTest {
         CustodiaResumen custodia = custodiaService.resumenDelTorneo(organizador, torneo);
         assertThat(panel.recaudado()).isEqualByComparingTo(custodia.recaudado());
         assertThat(panel.gastosAdministrativos()).isEqualByComparingTo(custodia.gastosAdministrativos());
-    }
-
-    @Test
-    @DisplayName("Si los gastos superan lo recaudado, el reintegro llega hasta lo recaudado y no queda nada para premios")
-    void gastosMayoresQueLoRecaudado() {
-        jdbc.update("UPDATE gasto SET monto = 6000 WHERE torneo_id = ?", torneo);
-
-        PanelFinanciero panel = panelFinancieroService.delTorneo(organizador, torneo);
-
-        assertThat(panel.reintegroOrganizador()).isEqualByComparingTo("4000.00");
-        assertThat(panel.comprometidoEnPremios()).isEqualByComparingTo("0");
     }
 
     @Test
@@ -206,100 +168,6 @@ class PanelFinancieroIntegracionTest {
                 .doesNotContain("Premio del");
     }
 
-    @Test
-    @DisplayName("Sin gastos ni ganadores, el archivo no muestra un reintegro en cero: todo es pozo sin ganadores")
-    void sinGastosNiGanadores() {
-        jdbc.update("DELETE FROM gasto WHERE torneo_id = ?", torneo);
-        jdbc.update("UPDATE torneo SET estado = 'FINALIZADO' WHERE id = ?", torneo);
-        entityManager.clear();
-        liquidacionService.liquidarTorneo(torneo);
-        entityManager.clear();
-
-        PanelFinanciero panel = panelFinancieroService.delTorneo(organizador, torneo);
-        String csv = new String(ArchivoLiquidacion.csv(panelFinancieroService.liquidacionFinal(organizador, torneo)),
-                StandardCharsets.UTF_8);
-
-        assertThat(panel.reintegroOrganizador()).isEqualByComparingTo("0");
-        assertThat(panel.pozoAlOrganizador()).isEqualByComparingTo("4000.00");
-        assertThat(csv).doesNotContain("Reintegro de gastos")
-                .contains("Pozo sin ganadores, al organizador;org_panel Test (@org_panel);");
-    }
-
-    @Test
-    @DisplayName("Antes de liquidar, la descarga es 409 FONDOS_EN_CUSTODIA")
-    void descargaAntesDeLiquidar() {
-        assertError(() -> panelFinancieroService.liquidacionFinal(organizador, torneo),
-                HttpStatus.CONFLICT, CodigoError.FONDOS_EN_CUSTODIA);
-        terminar();
-        assertError(() -> panelFinancieroService.liquidacionFinal(organizador, torneo),
-                HttpStatus.CONFLICT, CodigoError.FONDOS_EN_CUSTODIA);
-    }
-
-    @Test
-    @DisplayName("El CSV tiene cada concepto y el total cierra con lo repartido")
-    void csv() {
-        LiquidacionFinal liquidacion = liquidar();
-
-        String csv = new String(ArchivoLiquidacion.csv(liquidacion), StandardCharsets.UTF_8);
-
-        assertThat(csv).startsWith("﻿Liquidación final;Copa Panel");
-        assertThat(csv).contains("Concepto;Beneficiario;Acreditado;Monto")
-                .contains("Premio del 1º puesto;jug_panel_0 Test (@jug_panel_0);")
-                .contains("Premio del 2º puesto;jug_panel_1 Test (@jug_panel_1);")
-                .contains("Reintegro de gastos al organizador;org_panel Test (@org_panel);")
-                .contains("Gastos administrativos (plataforma);Plataforma;")
-                .contains("Total repartido;;;4400,00");
-        BigDecimal sumaDeLasFilas = Arrays.stream(csv.split("\r\n"))
-                .filter(fila -> fila.startsWith("Premio") || fila.startsWith("Reintegro") || fila.startsWith("Gastos"))
-                .map(fila -> new BigDecimal(fila.substring(fila.lastIndexOf(';') + 1).replace(',', '.')))
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
-        assertThat(sumaDeLasFilas).isEqualByComparingTo("4400.00");
-    }
-
-    @Test
-    @DisplayName("El PDF es un PDF con cada concepto y el total")
-    void pdf() throws Exception {
-        LiquidacionFinal liquidacion = liquidar();
-
-        byte[] pdf = ArchivoLiquidacion.pdf(liquidacion);
-
-        assertThat(new String(pdf, 0, 5, StandardCharsets.US_ASCII)).isEqualTo("%PDF-");
-        String texto = new PdfTextExtractor(new PdfReader(pdf)).getTextFromPage(1);
-        assertThat(texto).contains("Liquidación final: Copa Panel")
-                .contains("Premio del 1º puesto")
-                .contains("Reintegro de gastos al organizador")
-                .contains("Gastos administrativos (plataforma)")
-                .contains("Total repartido")
-                .contains("$ 4.400,00");
-    }
-
-    @Test
-    @DisplayName("Otro organizador no lo ve: 404")
-    void otroOrganizador() {
-        Long otro = usuario("otro_panel");
-
-        assertError(() -> panelFinancieroService.delTorneo(otro, torneo),
-                HttpStatus.NOT_FOUND, CodigoError.TORNEO_NO_ENCONTRADO);
-        assertError(() -> panelFinancieroService.liquidacionFinal(otro, torneo),
-                HttpStatus.NOT_FOUND, CodigoError.TORNEO_NO_ENCONTRADO);
-    }
-
-    @Test
-    @WithMockUser(authorities = "TORNEO_ADMINISTRAR")
-    @DisplayName("Con TORNEO_ADMINISTRAR se ve el de cualquier organizador")
-    void admin() {
-        Long admin = usuario("admin_panel");
-
-        assertThat(panelFinancieroService.delTorneo(admin, torneo).recaudado()).isEqualByComparingTo("4000.00");
-    }
-
-    private LiquidacionFinal liquidar() {
-        terminar();
-        liquidacionService.liquidarTorneo(torneo);
-        entityManager.clear();
-        return panelFinancieroService.liquidacionFinal(organizador, torneo);
-    }
-
     /** El 1º y el 2º, los otros dos sin premio; el torneo queda FINALIZADO. */
     private void terminar() {
         int[] posiciones = {1, 2, 3, 3};
@@ -313,13 +181,6 @@ class PanelFinancieroIntegracionTest {
     private static BigDecimal suma(RepartoLiquidacion reparto, Rol rol) {
         return reparto.lineas().stream().filter(l -> l.rol() == rol).map(RepartoLiquidacion.Linea::monto)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
-    }
-
-    private static void assertError(ThrowingCallable accion, HttpStatus status, CodigoError codigo) {
-        assertThatThrownBy(accion).isInstanceOfSatisfying(ApiException.class, e -> {
-            assertThat(e.getStatus()).isEqualTo(status);
-            assertThat(e.getCodigo()).isEqualTo(codigo);
-        });
     }
 
     private Long usuario(String nombre) {

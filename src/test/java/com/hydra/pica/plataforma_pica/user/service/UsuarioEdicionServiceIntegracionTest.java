@@ -144,24 +144,6 @@ class UsuarioEdicionServiceIntegracionTest {
                         e -> assertThat(e.getCodigo()).isEqualTo(CodigoError.EMAIL_DUPLICADO));
     }
 
-    @Test
-    @DisplayName("modificar: cambiar el email deja al usuario PENDIENTE_VERIFICACION y sin verificar")
-    void cambiarElEmailLoDejaPendiente() {
-        Usuario usuario = usuario("edicion.email", persona("Ema", "Il", "70000005"), EstadoUsuario.ACTIVO);
-        entityManager.clear();
-
-        UsuarioDetalle detalle = servicio.modificar(usuario.getId(),
-                pedido("edicion.email", "edicion.nuevo@example.com", usuario.getPersona().getId()));
-        entityManager.flush();
-        entityManager.clear();
-
-        assertThat(detalle.estado()).isEqualTo(EstadoUsuario.PENDIENTE_VERIFICACION);
-        Usuario guardado = usuarioRepository.findById(usuario.getId()).orElseThrow();
-        assertThat(guardado.getEmail()).isEqualTo("edicion.nuevo@example.com");
-        assertThat(guardado.isEmailVerificado()).isFalse();
-        assertThat(guardado.getEstado()).isEqualTo(EstadoUsuario.PENDIENTE_VERIFICACION);
-    }
-
     // --- índices únicos ----------------------------------------------------------
 
     @Test

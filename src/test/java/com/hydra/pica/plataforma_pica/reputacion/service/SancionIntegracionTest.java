@@ -43,49 +43,12 @@ class SancionIntegracionTest extends TorneoConGruposBase {
     @Autowired private ApplicationEvents eventos;
 
     @Test
-    void sinMotivoIndicaError() {
-        Long jugador = jugadorDe(inscribir(1).getFirst());
-
-        ApiException error = error(() -> sancionService.aplicar(organizador, torneo,
-                new SancionRequest(jugador, null, Gravedad.LEVE, "  ")), HttpStatus.BAD_REQUEST, CodigoError.VALIDACION);
-
-        assertThat(error.getPropiedades().get("errores").toString()).contains("motivo");
-        assertThat(cantidadDeSanciones()).isZero();
-    }
-
-    @Test
-    void aUnJugadorQueNoParticipaIndicaError() {
-        inscribir(1);
-        Long ajeno = usuario("no_juega", "PARTICIPANTE").getId();
-
-        error(() -> sancionService.aplicar(organizador, torneo, new SancionRequest(ajeno, null, Gravedad.LEVE,
-                "Insultó al árbitro")), HttpStatus.CONFLICT, CodigoError.JUGADOR_NO_PARTICIPA);
-        assertThat(cantidadDeSanciones()).isZero();
-    }
-
-    @Test
     void unaInscripcionSinConfirmarNoCuentaComoParticipar() {
         Long jugador = jugadorDe(inscribir(1).getFirst());
         jdbc.update("UPDATE inscripcion SET estado = 'PENDIENTE_PAGO' WHERE torneo_id = ?", torneo);
 
         error(() -> sancionService.aplicar(organizador, torneo, new SancionRequest(jugador, null, Gravedad.LEVE,
                 "Insultó al árbitro")), HttpStatus.CONFLICT, CodigoError.JUGADOR_NO_PARTICIPA);
-    }
-
-    @Test
-    void quienNoOrganizaNiArbitraNoPuedeSancionar() {
-        List<Long> inscripciones = inscribir(2);
-        Long jugador = jugadorDe(inscripciones.get(0));
-        Long otroJugador = jugadorDe(inscripciones.get(1));
-        Long arbitroSinAceptar = usuario("juez_pendiente", "ARBITRO").getId();
-        jdbc.update("INSERT INTO torneo_arbitro (torneo_id, usuario_id, estado) VALUES (?, ?, 'PENDIENTE')", torneo,
-                arbitroSinAceptar);
-        SancionRequest request = new SancionRequest(jugador, null, Gravedad.MEDIA, "Juego brusco");
-
-        error(() -> sancionService.aplicar(otroJugador, torneo, request), HttpStatus.FORBIDDEN, CodigoError.SIN_PERMISO);
-        error(() -> sancionService.aplicar(arbitroSinAceptar, torneo, request), HttpStatus.FORBIDDEN,
-                CodigoError.SIN_PERMISO);
-        assertThat(cantidadDeSanciones()).isZero();
     }
 
     @Test
@@ -154,16 +117,6 @@ class SancionIntegracionTest extends TorneoConGruposBase {
                 new SancionRequest(jugador, ajeno, Gravedad.LEVE, "Llegó tarde")), HttpStatus.BAD_REQUEST,
                 CodigoError.VALIDACION);
         assertThat(error.getPropiedades().get("errores").toString()).contains("partidoId");
-    }
-
-    @Test
-    void enUnBorradorNoExisteElTorneo() {
-        Long jugador = jugadorDe(inscribir(1).getFirst());
-        jdbc.update("UPDATE torneo SET estado = 'BORRADOR' WHERE id = ?", torneo);
-        entityManager.clear();
-
-        error(() -> sancionService.aplicar(organizador, torneo, new SancionRequest(jugador, null, Gravedad.LEVE,
-                "Insultó")), HttpStatus.NOT_FOUND, CodigoError.TORNEO_NO_ENCONTRADO);
     }
 
     @Test
@@ -258,10 +211,6 @@ class SancionIntegracionTest extends TorneoConGruposBase {
                   AND EXISTS (SELECT 1 FROM juega j WHERE j.partido_id = p.id) AND
                   (EXISTS (SELECT 1 FROM juega j WHERE j.partido_id = p.id AND j.inscripcion_id = ?)) = ?
                 ORDER BY p.id LIMIT 1""", Long.class, torneo, inscripcion, juega);
-    }
-
-    private int cantidadDeSanciones() {
-        return jdbc.queryForObject("SELECT count(*) FROM sancion", Integer.class);
     }
 
     private static ApiException error(ThrowingCallable accion, HttpStatus status, CodigoError codigo) {

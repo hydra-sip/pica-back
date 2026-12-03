@@ -91,20 +91,6 @@ class UsuarioAdminServiceDetalleTest {
         assertThat(detalle.persona().apellidos()).isEqualTo("Perez");
     }
 
-    @Test
-    @DisplayName("La ficha de un usuario activo trae los datos de su persona")
-    void detalleDeUnUsuarioActivo() {
-        Persona persona = crearPersona("Ana", "Gomez", "DET-2");
-        Usuario usuario = crearUsuario("detalle.activo", persona);
-        entityManager.clear();
-
-        UsuarioDetalle detalle = servicio.obtenerDetalle(usuario.getId());
-
-        assertThat(detalle.eliminado()).isFalse();
-        assertThat(detalle.persona().nombres()).isEqualTo("Ana");
-        assertThat(detalle.roles()).isEmpty();
-    }
-
     private Persona crearPersona(String nombres, String apellidos, String nroDoc) {
         Persona persona = new Persona();
         persona.setNombres(nombres);

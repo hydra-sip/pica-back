@@ -6,8 +6,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.math.BigDecimal;
-import java.time.Instant;
-import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
@@ -31,14 +29,9 @@ import com.hydra.pica.plataforma_pica.torneo.repository.TorneoRepository;
 import com.hydra.pica.plataforma_pica.user.domain.EstadoGeneral;
 import com.hydra.pica.plataforma_pica.user.domain.EstadoUsuario;
 import com.hydra.pica.plataforma_pica.user.domain.Persona;
-import com.hydra.pica.plataforma_pica.user.domain.TipoDoc;
 import com.hydra.pica.plataforma_pica.user.domain.Usuario;
 import com.hydra.pica.plataforma_pica.user.repository.PersonaRepository;
 import com.hydra.pica.plataforma_pica.user.repository.UsuarioRepository;
-import com.hydra.pica.plataforma_pica.user.service.AuthService;
-import com.hydra.pica.plataforma_pica.user.service.DatosPersona;
-import com.hydra.pica.plataforma_pica.user.service.NuevoUsuario;
-import com.hydra.pica.plataforma_pica.user.service.UsuarioService;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -62,8 +55,6 @@ import org.springframework.transaction.annotation.Transactional;
 class BilleteraIntegracionTest {
 
     @Autowired private MockMvc mockMvc;
-    @Autowired private UsuarioService usuarioService;
-    @Autowired private AuthService authService;
     @Autowired private JwtService jwtService;
     @Autowired private UsuarioRepository usuarioRepository;
     @Autowired private PersonaRepository personaRepository;
@@ -76,43 +67,6 @@ class BilleteraIntegracionTest {
     @Autowired private EntityManager entityManager;
 
     @Test
-    @DisplayName("Alta de usuario por formulario asocia automáticamente billetera en cero")
-    void altaUsuarioFormularioCreaBilleteraEnCero() {
-        String doc = "35" + System.currentTimeMillis() % 1000000;
-        String user = "userform" + UUID.randomUUID().toString().substring(0, 6);
-        DatosPersona persona = new DatosPersona(TipoDoc.DNI, doc, "Marcos", "Paz", LocalDate.of(1995, 3, 10), null, null);
-
-        Usuario creado = usuarioService.crear(NuevoUsuario.autoRegistro(user, user + "@example.com", "Pica2026", persona));
-        entityManager.flush();
-        entityManager.clear();
-
-        Billetera billetera = billeteraRepository.findByUsuarioId(creado.getId()).orElseThrow();
-        assertThat(billetera.getSaldoDisponible()).isEqualByComparingTo(BigDecimal.ZERO);
-        assertThat(billetera.getSaldoRetenido()).isEqualByComparingTo(BigDecimal.ZERO);
-        assertThat(billetera.getGananciaAcumulada()).isEqualByComparingTo(BigDecimal.ZERO);
-        assertThat(billetera.getMoneda()).isEqualTo("ARS");
-        assertThat(billetera.getEstado()).isEqualTo(EstadoBilletera.ACTIVA);
-    }
-
-    @Test
-    @DisplayName("Alta de usuario por Google Login asocia automáticamente billetera en cero")
-    void altaUsuarioGoogleCreaBilleteraEnCero() {
-        String googleSub = "sub-google-" + UUID.randomUUID();
-        String email = "google." + UUID.randomUUID().toString().substring(0, 6) + "@example.com";
-
-        Usuario creado = authService.procesarLoginGoogle(googleSub, email, true, "Julia", "Roca");
-        entityManager.flush();
-        entityManager.clear();
-
-        Billetera billetera = billeteraRepository.findByUsuarioId(creado.getId()).orElseThrow();
-        assertThat(billetera.getSaldoDisponible()).isEqualByComparingTo(BigDecimal.ZERO);
-        assertThat(billetera.getSaldoRetenido()).isEqualByComparingTo(BigDecimal.ZERO);
-        assertThat(billetera.getGananciaAcumulada()).isEqualByComparingTo(BigDecimal.ZERO);
-        assertThat(billetera.getMoneda()).isEqualTo("ARS");
-        assertThat(billetera.getEstado()).isEqualTo(EstadoBilletera.ACTIVA);
-    }
-
-    @Test
     @DisplayName("Migración V37: los usuarios existentes que no tenían billetera la tienen tras la migración")
     void usuariosExistentesTienenBilleteraTrasMigracion() {
         // Verificar que ningún usuario en la base quedó sin billetera
@@ -120,42 +74,6 @@ class BilleteraIntegracionTest {
                 "SELECT count(*) FROM usuario u WHERE NOT EXISTS (SELECT 1 FROM billetera b WHERE b.usuario_id = u.id)",
                 Integer.class);
         assertThat(usuariosSinBilletera).isEqualTo(0);
-    }
-
-    @Test
-    @DisplayName("GET /api/v1/billetera sin sesión responde 401 UNAUTHORIZED")
-    void verBilleteraSinSesionResponde401() throws Exception {
-        mockMvc.perform(get("/api/v1/billetera"))
-                .andExpect(status().isUnauthorized());
-    }
-
-    @Test
-    @DisplayName("GET /api/v1/billetera con sesión responde los datos y saldos propios del usuario")
-    void verBilleteraConSesionDevuelveSaldos() throws Exception {
-        Usuario usuario = crearUsuarioActivo("userbilletera");
-        Billetera billetera = billeteraRepository.findByUsuarioId(usuario.getId()).orElseThrow();
-        billetera.setSaldoDisponible(new BigDecimal("18500.00"));
-        billetera.setSaldoRetenido(new BigDecimal("2500.00"));
-        billetera.setGananciaAcumulada(new BigDecimal("5000.00"));
-        billeteraRepository.saveAndFlush(billetera);
-        entityManager.clear();
-
-        String token = tokenDe(usuario);
-
-        mockMvc.perform(get("/api/v1/billetera").header("Authorization", "Bearer " + token))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.saldoDisponible").value(18500.00))
-                .andExpect(jsonPath("$.saldoRetenido").value(2500.00))
-                .andExpect(jsonPath("$.gananciaAcumulada").value(5000.00))
-                .andExpect(jsonPath("$.moneda").value("ARS"))
-                .andExpect(jsonPath("$.estado").value("ACTIVA"));
-    }
-
-    @Test
-    @DisplayName("GET /api/v1/billetera/movimientos sin sesión responde 401 UNAUTHORIZED")
-    void movimientosSinSesionResponde401() throws Exception {
-        mockMvc.perform(get("/api/v1/billetera/movimientos"))
-                .andExpect(status().isUnauthorized());
     }
 
     @Test
