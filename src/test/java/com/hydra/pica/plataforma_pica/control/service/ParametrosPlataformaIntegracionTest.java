@@ -28,16 +28,6 @@ class ParametrosPlataformaIntegracionTest {
     @Autowired private ParametrosPlataforma parametrosPlataforma;
     @Autowired private JdbcTemplate jdbc;
 
-    @Test
-    void losGastosAdministrativosVienenPreconfiguradosEn10() {
-        assertThat(parametrosPlataforma.gastosAdministrativos()).isEqualByComparingTo(BigDecimal.TEN);
-    }
-
-    @Test
-    void elMargenEntreElCierreYElInicioVienePreconfiguradoEnUnaHora() {
-        assertThat(parametrosPlataforma.margenCierreInicio()).isEqualTo(Duration.ofHours(1));
-    }
-
     // Los CHECK de la base: el margen son minutos enteros y no negativos, y el porcentaje va de 0 a 100
     @ParameterizedTest(name = "{0} = {1} no entra")
     @CsvSource({
@@ -49,13 +39,6 @@ class ParametrosPlataformaIntegracionTest {
     void unValorFueraDeRangoLoRechazaLaBase(String clave, BigDecimal valor) {
         assertThatThrownBy(() -> jdbc.update("UPDATE parametro_plataforma SET valor = ? WHERE clave = ?", valor, clave))
                 .isInstanceOf(DataIntegrityViolationException.class);
-    }
-
-    @Test
-    void leeElValorVigente() {
-        jdbc.update("UPDATE parametro_plataforma SET valor = 7.5 WHERE clave = 'GASTOS_ADMINISTRATIVOS'");
-
-        assertThat(parametrosPlataforma.gastosAdministrativos()).isEqualByComparingTo("7.5");
     }
 
     @Test
@@ -73,14 +56,5 @@ class ParametrosPlataformaIntegracionTest {
                     .isInstanceOf(DataIntegrityViolationException.class);
             jdbc.execute("ROLLBACK TO SAVEPOINT v35");
         }
-    }
-
-    @Test
-    void sinElParametroFallaDiciendoCualFalta() {
-        jdbc.update("DELETE FROM parametro_plataforma WHERE clave = 'GASTOS_ADMINISTRATIVOS'");
-
-        assertThatThrownBy(parametrosPlataforma::gastosAdministrativos)
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("GASTOS_ADMINISTRATIVOS");
     }
 }

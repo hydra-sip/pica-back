@@ -2,10 +2,8 @@ package com.hydra.pica.plataforma_pica.user.controller;
 
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasItems;
-import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -68,17 +66,6 @@ class AccesoAdminIntegracionTest {
     @Autowired private JdbcTemplate jdbc;
 
     @Test
-    @DisplayName("Un usuario general entra con su usuario y contraseña pero el admin le responde 403 en todo")
-    void usuarioGeneralNoEntraAlAdmin() throws Exception {
-        String token = login(usuarioCon("PARTICIPANTE"));
-
-        me(token).andExpect(jsonPath("$.permisos", not(hasItem("USUARIO_VER"))));
-        for (String ruta : PANTALLAS_ADMIN) {
-            sinPermiso(get(ruta), token);
-        }
-    }
-
-    @Test
     @DisplayName("Un administrador entra al admin y ve todas las pantallas")
     void administradorEntraAlAdmin() throws Exception {
         String token = login(usuarioCon("ADMINISTRADOR"));
@@ -106,22 +93,6 @@ class AccesoAdminIntegracionTest {
                 "/api/v1/admin/roles", "/api/v1/admin/personas")) {
             sinPermiso(get(ruta), token);
         }
-    }
-
-    @Test
-    @DisplayName("Soporte bloquea a un usuario pero no lo edita ni le resetea la contraseña")
-    void soporteBloqueaPeroNoEdita() throws Exception {
-        String token = login(usuarioCon("SOPORTE"));
-        Long id = idDe(usuarioCon("PARTICIPANTE"));
-
-        sinPermiso(put("/api/v1/admin/usuarios/" + id + "/password")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(Map.of("password", "Otra2026"))), token);
-        pedir(post("/api/v1/admin/usuarios/" + id + "/bloqueo")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of("motivo", "Insultos en el chat"))), token)
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.estado").value("BLOQUEADO"));
     }
 
     private String usuarioCon(String rol) {

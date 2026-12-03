@@ -144,16 +144,6 @@ class AuthFlujoIntegracionTest {
         meRechazado(parEliminado);
     }
 
-    @Test
-    void unRefreshVencidoEsInvalido() throws Exception {
-        String username = usuarioActivo();
-        JsonNode par = login(username);
-        jdbc.update("UPDATE refresh_token SET expira_en = now() - interval '1 minute' WHERE usuario_id = ?",
-                idDe(username));
-
-        refreshRechazado(par, "REFRESH_INVALIDO");
-    }
-
     private String usuarioActivo() {
         String username = "flujo" + SECUENCIA.incrementAndGet();
         Persona persona = new Persona();

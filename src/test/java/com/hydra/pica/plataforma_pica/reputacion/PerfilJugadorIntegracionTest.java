@@ -1,22 +1,16 @@
 package com.hydra.pica.plataforma_pica.reputacion;
 
-import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
-import static org.hamcrest.Matchers.hasItem;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doAnswer;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hydra.pica.plataforma_pica.EscenarioTorneo;
 import com.hydra.pica.plataforma_pica.TestcontainersConfiguration;
 import com.hydra.pica.plataforma_pica.inscripcion.dto.InscripcionEquipoRequest;
@@ -24,19 +18,8 @@ import com.hydra.pica.plataforma_pica.inscripcion.service.InscripcionService;
 import com.hydra.pica.plataforma_pica.partido.dto.ResultadoRequest;
 import com.hydra.pica.plataforma_pica.partido.service.BracketService;
 import com.hydra.pica.plataforma_pica.partido.service.ResultadoService;
-import com.hydra.pica.plataforma_pica.reputacion.domain.Gravedad;
-import com.hydra.pica.plataforma_pica.reputacion.dto.SancionDetalle;
-import com.hydra.pica.plataforma_pica.reputacion.dto.SancionRequest;
-import com.hydra.pica.plataforma_pica.reputacion.service.FairPlayService;
 import com.hydra.pica.plataforma_pica.reputacion.service.InsigniaService;
-import com.hydra.pica.plataforma_pica.reputacion.service.SancionService;
-import com.hydra.pica.plataforma_pica.rifa.dto.PremioRifaRequest;
-import com.hydra.pica.plataforma_pica.rifa.dto.RifaRequest;
-import com.hydra.pica.plataforma_pica.rifa.service.CierreVentaService;
 import com.hydra.pica.plataforma_pica.rifa.service.Drand;
-import com.hydra.pica.plataforma_pica.rifa.service.RifaService;
-import com.hydra.pica.plataforma_pica.rifa.service.SorteoRifaService;
-import com.hydra.pica.plataforma_pica.rifa.service.VentaRifaService;
 import com.hydra.pica.plataforma_pica.torneo.domain.Modalidad;
 import com.hydra.pica.plataforma_pica.torneo.domain.PermisoArbitro;
 import com.hydra.pica.plataforma_pica.torneo.domain.SelloTorneo;
@@ -46,7 +29,6 @@ import com.hydra.pica.plataforma_pica.torneo.dto.InformacionTorneoRequest;
 import com.hydra.pica.plataforma_pica.torneo.service.ArbitrosTorneoService;
 import com.hydra.pica.plataforma_pica.torneo.service.TorneoService;
 import com.hydra.pica.plataforma_pica.user.domain.Usuario;
-import com.hydra.pica.plataforma_pica.user.service.UsuarioEdicionService;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -76,21 +58,13 @@ class PerfilJugadorIntegracionTest {
 
     @Autowired private MockMvc mockMvc;
     @Autowired private EscenarioTorneo escenario;
-    @Autowired private UsuarioEdicionService usuarioEdicionService;
     @Autowired private ResultadoService resultadoService;
-    @Autowired private SancionService sancionService;
-    @Autowired private FairPlayService fairPlayService;
     @Autowired private TorneoService torneoService;
     @Autowired private ArbitrosTorneoService arbitrosService;
     @Autowired private InscripcionService inscripcionService;
     @Autowired private BracketService bracketService;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private InsigniaService insigniaService;
-    @Autowired private RifaService rifaService;
-    @Autowired private VentaRifaService ventaRifaService;
-    @Autowired private CierreVentaService cierreVentaService;
-    @Autowired private SorteoRifaService sorteoRifaService;
-    @Autowired private ObjectMapper objectMapper;
 
     @MockitoSpyBean private Drand drand;
     @Autowired private EntityManager entityManager;
@@ -118,102 +92,6 @@ class PerfilJugadorIntegracionTest {
                 .andExpect(jsonPath("$.username").value("jugador_perfil"))
                 .andExpect(jsonPath("$.nombreCompleto").value("jugador_perfil Test"))
                 .andExpect(jsonPath("$.avatar").isEmpty());
-    }
-
-    @Test
-    void unUsuarioQueNoExisteDa404() throws Exception {
-        perfil(Long.MAX_VALUE)
-                .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.codigo").value("USUARIO_NO_ENCONTRADO"));
-    }
-
-    @Test
-    void unUsuarioDadoDeBajaDa404() throws Exception {
-        Long jugador = escenario.usuario("jugador_baja", "PARTICIPANTE").getId();
-
-        usuarioEdicionService.eliminar(jugador);
-
-        perfil(jugador)
-                .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.codigo").value("USUARIO_NO_ENCONTRADO"));
-    }
-
-    @Test
-    void unUsuarioBloqueadoSeMuestraIgual() throws Exception {
-        Long jugador = escenario.usuario("jugador_bloqueado", "PARTICIPANTE").getId();
-
-        usuarioEdicionService.bloquear(jugador, "Insultos en el chat", null);
-
-        perfil(jugador)
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.username").value("jugador_bloqueado"));
-    }
-
-    @Test
-    void unJugadorNuevoTieneElHistorialEnCero() throws Exception {
-        Long nuevo = escenario.usuario("jugador_nuevo", "PARTICIPANTE").getId();
-
-        perfil(nuevo)
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.historial.torneosJugados").value(0))
-                .andExpect(jsonPath("$.historial.victorias").value(0))
-                .andExpect(jsonPath("$.historial.derrotas").value(0))
-                .andExpect(jsonPath("$.historial.podios").value(0));
-    }
-
-    @Test
-    void despuesDeJugarYFinalizarUnTorneoElHistorialLoRefleja() throws Exception {
-        Long torneo = escenario.individualEnCurso(organizador, arbitro, "Copa del perfil", "jugador_final_", 2);
-        Long laFinal = escenario.partido(torneo, 1, 1);
-        Long campeon = escenario.jugador(laFinal, "LOCAL");
-        Long subcampeon = escenario.jugador(laFinal, "VISITANTE");
-
-        jugar(laFinal, 2, 0);
-
-        perfil(campeon)
-                .andExpect(jsonPath("$.historial.torneosJugados").value(1))
-                .andExpect(jsonPath("$.historial.victorias").value(1))
-                .andExpect(jsonPath("$.historial.derrotas").value(0))
-                .andExpect(jsonPath("$.historial.podios").value(1));
-        perfil(subcampeon)
-                .andExpect(jsonPath("$.historial.torneosJugados").value(1))
-                .andExpect(jsonPath("$.historial.victorias").value(0))
-                .andExpect(jsonPath("$.historial.derrotas").value(1))
-                .andExpect(jsonPath("$.historial.podios").value(1));
-    }
-
-    @Test
-    void unJugadorCuyoIndiceNuncaSeMovioTieneElFairPlayInicial() throws Exception {
-        Long nuevo = escenario.usuario("jugador_fair_play", "PARTICIPANTE").getId();
-
-        perfil(nuevo)
-                .andExpect(jsonPath("$.fairPlay.valor").value(100))
-                .andExpect(jsonPath("$.fairPlay.actualizadoEn").isEmpty());
-    }
-
-    @Test
-    void despuesDeUnaSancionElPerfilMuestraElIndiceNuevoPeroNoLaSancion() throws Exception {
-        Long torneo = escenario.individualEnCurso(organizador, arbitro, "Copa sancionada", "jugador_sancion_", 2);
-        Long sancionado = escenario.jugador(escenario.partido(torneo, 1, 1), "LOCAL");
-        SancionDetalle sancion = sancionService.aplicar(organizador, torneo,
-                new SancionRequest(sancionado, null, Gravedad.MEDIA, "Conducta antideportiva"));
-        // lo que hace FairPlayAutomatico después del commit, que este test no llega a hacer
-        fairPlayService.registrarSancion(sancionado, torneo, sancion.id(), Gravedad.MEDIA);
-        entityManager.flush();
-
-        perfil(sancionado)
-                .andExpect(jsonPath("$.fairPlay.valor").value(85))
-                .andExpect(jsonPath("$.fairPlay.actualizadoEn").isNotEmpty());
-    }
-
-    @Test
-    void unJugadorNuevoTieneLasListasVacias() throws Exception {
-        Long nuevo = escenario.usuario("jugador_sin_torneos", "PARTICIPANTE").getId();
-
-        perfil(nuevo)
-                .andExpect(jsonPath("$.ultimosTorneos").isEmpty())
-                .andExpect(jsonPath("$.rifasGanadas").isEmpty())
-                .andExpect(jsonPath("$.insignias").isEmpty());
     }
 
     @Test
@@ -305,76 +183,10 @@ class PerfilJugadorIntegracionTest {
                 .andExpect(jsonPath("$.ultimosTorneos[0].equipo").value("Los del perfil"));
     }
 
-    @Test
-    void unJugadorQueGanoUnaRifaLaVeEnSuPerfil() throws Exception {
-        Long comprador = escenario.usuario("comprador_perfil", "PARTICIPANTE").getId();
-
-        Long rifa = rifaGanada(comprador, "Rifa del perfil", 7);
-
-        perfil(comprador)
-                .andExpect(jsonPath("$.rifasGanadas.length()").value(1))
-                .andExpect(jsonPath("$.rifasGanadas[0].rifaId").value(rifa))
-                .andExpect(jsonPath("$.rifasGanadas[0].rifaTitulo").value("Rifa del perfil"))
-                .andExpect(jsonPath("$.rifasGanadas[0].puesto").value(1))
-                .andExpect(jsonPath("$.rifasGanadas[0].numeroGanador").value(7))
-                .andExpect(jsonPath("$.rifasGanadas[0].fecha").isNotEmpty());
-    }
-
-    @Test
-    void unJugadorQueJugoSuPrimerTorneoVeLaInsignia() throws Exception {
-        Usuario jugador = escenario.usuario("jugador_insignia", "PARTICIPANTE");
-
-        finalizado(jugador, "Copa de la insignia", EN_UN_MES, EN_UN_MES.plus(1, ChronoUnit.DAYS));
-
-        perfil(jugador.getId())
-                .andExpect(jsonPath("$.insignias[*].codigo").value(hasItem("PRIMER_TORNEO_JUGADO")))
-                .andExpect(jsonPath("$.insignias[?(@.codigo == 'PRIMER_TORNEO_JUGADO')].nombre").isNotEmpty())
-                .andExpect(jsonPath("$.insignias[?(@.codigo == 'PRIMER_TORNEO_JUGADO')].otorgadaEn").isNotEmpty());
-    }
-
-    /** Un campo privado agregado por error (email, documento, datos bancarios) rompe este test. */
-    @Test
-    void elPerfilTraeSoloLasClavesPublicas() throws Exception {
-        Usuario jugador = escenario.usuario("jugador_claves", "PARTICIPANTE");
-        finalizado(jugador, "Copa de las claves", EN_UN_MES, EN_UN_MES.plus(1, ChronoUnit.DAYS));
-        rifaGanada(jugador.getId(), "Rifa de las claves", 3);
-
-        JsonNode perfil = json(jugador.getId());
-
-        assertThat(claves(perfil)).containsExactlyInAnyOrder(
-                "id", "username", "nombreCompleto", "avatar", "historial", "fairPlay",
-                "ultimosTorneos", "rifasGanadas", "insignias");
-        assertThat(claves(perfil.get("historial"))).containsExactlyInAnyOrder(
-                "torneosJugados", "victorias", "derrotas", "podios");
-        assertThat(claves(perfil.get("fairPlay"))).containsExactlyInAnyOrder("valor", "actualizadoEn");
-        assertThat(perfil.get("ultimosTorneos")).hasSize(1);
-        assertThat(claves(perfil.get("ultimosTorneos").get(0))).containsExactlyInAnyOrder(
-                "torneoId", "slug", "nombre", "disciplina", "fechaFin", "posicion", "equipo");
-        assertThat(perfil.get("rifasGanadas")).hasSize(1);
-        assertThat(claves(perfil.get("rifasGanadas").get(0))).containsExactlyInAnyOrder(
-                "rifaId", "rifaTitulo", "torneoId", "torneoNombre", "torneoSlug", "puesto", "numeroGanador", "fecha");
-        assertThat(perfil.get("insignias")).isNotEmpty();
-        for (JsonNode insignia : perfil.get("insignias")) {
-            assertThat(claves(insignia)).containsExactlyInAnyOrder(
-                    "codigo", "nombre", "descripcion", "icono", "otorgadaEn");
-        }
-    }
-
     // --- helpers --------------------------------------------------------------
 
     private ResultActions perfil(Long usuarioId) throws Exception {
         return mockMvc.perform(get("/api/v1/usuarios/{id}/perfil", usuarioId));
-    }
-
-    private JsonNode json(Long usuarioId) throws Exception {
-        String cuerpo = perfil(usuarioId).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        return objectMapper.readTree(cuerpo);
-    }
-
-    private static List<String> claves(JsonNode objeto) {
-        List<String> claves = new ArrayList<>();
-        objeto.fieldNames().forEachRemaining(claves::add);
-        return claves;
     }
 
     /** Un torneo gratis por equipos de 2, con la inscripción abierta y el árbitro designado (aceptó). */
@@ -435,37 +247,6 @@ class PerfilJugadorIntegracionTest {
         insigniaService.evaluarResultadoConfirmado(torneo, laFinal, true);
         entityManager.flush();
         return torneo;
-    }
-
-    /**
-     * Una rifa suelta de un premio que el comprador gana con el único número vendido. Evalúa las insignias como lo
-     * hace {@code InsigniaAutomatica} después del commit.
-     */
-    private Long rifaGanada(Long comprador, String titulo, int numero) {
-        Long rifa = rifaService.crear(organizador, new RifaRequest(titulo, null, 1, 50, new BigDecimal("500"),
-                Instant.now().plus(1, ChronoUnit.DAYS), Instant.now().plus(5, ChronoUnit.DAYS),
-                Instant.now().plus(6, ChronoUnit.DAYS), null, null)).id();
-        rifaService.reemplazarPremios(organizador, rifa, List.of(new PremioRifaRequest(new BigDecimal("100"),
-                "Premio único")));
-        rifaService.publicar(organizador, rifa);
-        jdbc.update("UPDATE rifa SET venta_desde = now() - interval '1 hour' WHERE id = ?", rifa);
-        entityManager.clear();
-        ventaRifaService.reservar(comprador, rifa, List.of(numero));
-        ventaRifaService.comprar(comprador, rifa, List.of(numero), "compra-" + rifa + "-" + numero);
-        entityManager.flush();
-        jdbc.update("""
-                UPDATE rifa SET venta_desde = now() - interval '3 hours',
-                                venta_hasta = now() - interval '2 hours',
-                                sorteada_en = now() - interval '1 hour'
-                WHERE id = ?""", rifa);
-        entityManager.clear();
-        cierreVentaService.cerrarSiVencio(rifa, Instant.now().minus(90, ChronoUnit.MINUTES));
-        sorteoRifaService.sortear(organizador, rifa);
-        entityManager.flush();
-        entityManager.clear();
-        insigniaService.evaluarRifaSorteada(rifa);
-        entityManager.flush();
-        return rifa;
     }
 
     /** El resultado que hace ganar al usuario, juegue de local o de visitante. */

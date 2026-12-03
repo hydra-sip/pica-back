@@ -10,6 +10,7 @@ import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
 import java.sql.SQLException;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
@@ -22,6 +23,8 @@ import com.hydra.pica.plataforma_pica.common.error.CodigoError;
 import com.hydra.pica.plataforma_pica.common.security.CurrentUserProvider;
 import com.hydra.pica.plataforma_pica.user.domain.EstadoGeneral;
 import com.hydra.pica.plataforma_pica.user.domain.EstadoUsuario;
+import com.hydra.pica.plataforma_pica.user.domain.Modulo;
+import com.hydra.pica.plataforma_pica.user.domain.Permiso;
 import com.hydra.pica.plataforma_pica.user.domain.Persona;
 import com.hydra.pica.plataforma_pica.user.domain.Rol;
 import com.hydra.pica.plataforma_pica.user.domain.TipoDoc;
@@ -42,8 +45,10 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.beans.BeanUtils;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -265,6 +270,40 @@ class UsuarioServiceTest {
         verify(eventos, never()).publishEvent(any());
     }
 
+    @Test
+    @DisplayName("Alta por admin: un rol con permisos que quien llama no tiene es 403 SIN_PERMISO y no se crea nada")
+    void altaPorAdminNoDaRolesConPermisosQueQuienLlamaNoTiene() {
+        Rol superUsuario = rol(1L, "SUPER_USUARIO", EstadoGeneral.ACTIVO);
+        superUsuario.getPermisos().add(permiso(10L, "ROL_CREAR"));
+        when(personaRepository.findById(5L)).thenReturn(Optional.of(personaJuan));
+        when(rolRepository.findById(1L)).thenReturn(Optional.of(superUsuario));
+        when(currentUserProvider.getPermisos()).thenReturn(Set.of("USUARIO_CREAR", "ROL_ASIGNAR"));
+
+        assertThatThrownBy(() -> usuarioService.crear(porAdmin(5L, Set.of(1L))))
+                .isInstanceOfSatisfying(ApiException.class, e -> {
+                    assertThat(e.getStatus()).isEqualTo(HttpStatus.FORBIDDEN);
+                    assertThat(e.getCodigo()).isEqualTo(CodigoError.SIN_PERMISO);
+                    assertThat(e.getPropiedades()).containsEntry("roles", List.of("SUPER_USUARIO"));
+                });
+        verify(usuarioRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    @DisplayName("El autoregistro es anónimo: PARTICIPANTE se asigna aunque tenga permisos que nadie trae")
+    void elRegistroNoDependeDeLosPermisosDeParticipante() {
+        participante.getPermisos().add(permiso(5L, "PERSONA_VER"));
+        when(personaService.buscarOCrear(DATOS_JUAN)).thenReturn(personaJuan);
+        when(rolRepository.findByNombre("PARTICIPANTE")).thenReturn(Optional.of(participante));
+        when(passwordEncoder.encode("Pica2026")).thenReturn("hash");
+        guardaAsignandoId();
+
+        Usuario creado = usuarioService.crear(
+                NuevoUsuario.autoRegistro("jperez", "juan@example.com", "Pica2026", DATOS_JUAN));
+
+        assertThat(creado.getRoles()).extracting(asignacion -> asignacion.getRol().getNombre())
+                .containsExactly("PARTICIPANTE");
+    }
+
     private static NuevoUsuario porAdmin(Long personaId, Set<Long> rolIds) {
         return NuevoUsuario.porAdmin("jperez", "juan@example.com", "Temporal1", "Carga manual", null, personaId, rolIds);
     }
@@ -281,6 +320,15 @@ class UsuarioServiceTest {
         rol.setNombreAmigable(nombre);
         rol.setEstado(estado);
         return rol;
+    }
+
+    /** Permiso es inmutable y su constructor es protegido: se arma por reflexión, como lo haría Hibernate. */
+    private static Permiso permiso(Long id, String codigo) {
+        Permiso permiso = BeanUtils.instantiateClass(Permiso.class);
+        ReflectionTestUtils.setField(permiso, "id", id);
+        ReflectionTestUtils.setField(permiso, "codigo", codigo);
+        ReflectionTestUtils.setField(permiso, "modulo", Modulo.PERSONAS);
+        return permiso;
     }
 
     private static <T> T conId(T entidad, Long id) {

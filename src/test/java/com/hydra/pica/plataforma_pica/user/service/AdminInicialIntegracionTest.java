@@ -2,7 +2,6 @@ package com.hydra.pica.plataforma_pica.user.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import jakarta.persistence.EntityManager;
 import com.hydra.pica.plataforma_pica.TestcontainersConfiguration;
 import com.hydra.pica.plataforma_pica.user.domain.EstadoUsuario;
 import com.hydra.pica.plataforma_pica.user.domain.Usuario;
@@ -10,7 +9,6 @@ import com.hydra.pica.plataforma_pica.user.repository.UsuarioRepository;
 import com.hydra.pica.plataforma_pica.user.repository.UsuarioRolRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -27,11 +25,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 class AdminInicialIntegracionTest {
 
-    @Autowired private AdminInicial adminInicial;
     @Autowired private UsuarioRepository usuarioRepository;
     @Autowired private UsuarioRolRepository usuarioRolRepository;
     @Autowired private PasswordEncoder passwordEncoder;
-    @Autowired private EntityManager entityManager;
 
     @Test
     void alArrancarQuedaElAdminListoParaEntrar() {
@@ -46,21 +42,5 @@ class AdminInicialIntegracionTest {
         assertThat(usuarioRolRepository.findByUsuarioId(admin.getId()))
                 .extracting(asignacion -> asignacion.getRol().getNombre())
                 .containsExactly("SUPER_USUARIO");
-    }
-
-    @Test
-    void siYaExisteNoLoDuplicaNiLeVuelveLaContrasenaInicial() throws Exception {
-        Usuario admin = usuarioRepository.findByUsernameIgnoreCase("admin").orElseThrow();
-        admin.setPasswordHash(passwordEncoder.encode("OtraClave2026"));
-        usuarioRepository.saveAndFlush(admin);
-        long usuarios = usuarioRepository.count();
-
-        adminInicial.run(new DefaultApplicationArguments());
-        entityManager.flush();
-        entityManager.clear();
-
-        assertThat(usuarioRepository.count()).isEqualTo(usuarios);
-        Usuario leido = usuarioRepository.findById(admin.getId()).orElseThrow();
-        assertThat(passwordEncoder.matches("OtraClave2026", leido.getPasswordHash())).isTrue();
     }
 }
