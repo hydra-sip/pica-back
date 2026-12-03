@@ -13,7 +13,6 @@ import com.hydra.pica.plataforma_pica.inscripcion.domain.EstadoInscripcion;
 import com.hydra.pica.plataforma_pica.inscripcion.domain.Inscripcion;
 import com.hydra.pica.plataforma_pica.inscripcion.repository.InscripcionRepository;
 import com.hydra.pica.plataforma_pica.torneo.domain.EstadoDesignacion;
-import com.hydra.pica.plataforma_pica.torneo.domain.EstadoTorneo;
 import com.hydra.pica.plataforma_pica.torneo.domain.PermisoArbitro;
 import com.hydra.pica.plataforma_pica.torneo.dto.ArbitroBuscado;
 import com.hydra.pica.plataforma_pica.torneo.dto.ArbitroDetalle;
@@ -29,19 +28,18 @@ import com.hydra.pica.plataforma_pica.user.repository.PersonaRepository;
 import com.hydra.pica.plataforma_pica.user.repository.RolRepository;
 import com.hydra.pica.plataforma_pica.user.repository.UsuarioRepository;
 import com.hydra.pica.plataforma_pica.user.repository.UsuarioRolRepository;
-import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Designar árbitros (HU-203, PICA-236) contra Postgres: las pruebas de aceptación de la historia, quién puede ser
- * árbitro y hasta cuándo se cambian. Cada test hace rollback al terminar.
+ * Designar árbitros (HU-203, PICA-236) contra Postgres: designar y quitar de verdad, quien juega el torneo y la
+ * búsqueda. Quién puede ser árbitro y hasta cuándo se cambian está en ArbitrosTorneoServiceTest. Cada test hace
+ * rollback al terminar.
  */
 @SpringBootTest
 @ActiveProfiles("dev")
@@ -60,8 +58,6 @@ class ArbitrosTorneoServiceIntegracionTest {
     @Autowired private PersonaRepository personaRepository;
     @Autowired private RolRepository rolRepository;
     @Autowired private UsuarioRolRepository usuarioRolRepository;
-    @Autowired private JdbcTemplate jdbc;
-    @Autowired private EntityManager entityManager;
 
     private Long organizador;
     private Long torneo;
@@ -88,35 +84,6 @@ class ArbitrosTorneoServiceIntegracionTest {
     }
 
     @Test
-    void unUsuarioInexistenteNoSeDesigna() {
-        assertThatThrownBy(() -> arbitrosService.designar(organizador, torneo, new DesignarArbitroRequest(999_999L, LOS_DOS)))
-                .extracting("codigo").isEqualTo(CodigoError.USUARIO_NO_ENCONTRADO);
-    }
-
-    @Test
-    void elMismoArbitroNoSeDesignaDosVeces() {
-        arbitrosService.designar(organizador, torneo, new DesignarArbitroRequest(arbitro.getId(), LOS_DOS));
-
-        assertThatThrownBy(() -> arbitrosService.designar(organizador, torneo,
-                new DesignarArbitroRequest(arbitro.getId(), LOS_DOS)))
-                .extracting("codigo").isEqualTo(CodigoError.ARBITRO_DUPLICADO);
-    }
-
-    @Test
-    void soloSeDesignanArbitrosActivos() {
-        Usuario jugador = usuario("jugador_arb", "PARTICIPANTE");
-        assertThatThrownBy(() -> arbitrosService.designar(organizador, torneo,
-                new DesignarArbitroRequest(jugador.getId(), LOS_DOS)))
-                .extracting("codigo").isEqualTo(CodigoError.USUARIO_NO_ES_ARBITRO);
-
-        jdbc.update("UPDATE usuario SET estado = 'BLOQUEADO' WHERE id = ?", arbitro.getId());
-        entityManager.clear();
-        assertThatThrownBy(() -> arbitrosService.designar(organizador, torneo,
-                new DesignarArbitroRequest(arbitro.getId(), LOS_DOS)))
-                .extracting("codigo").isEqualTo(CodigoError.USUARIO_NO_ES_ARBITRO);
-    }
-
-    @Test
     void quienJuegaElTorneoNoLoArbitra() {
         Inscripcion inscripcion = new Inscripcion();
         inscripcion.setTorneo(torneoRepository.findById(torneo).orElseThrow());
@@ -140,33 +107,6 @@ class ArbitrosTorneoServiceIntegracionTest {
         assertThat(torneoRepository.esArbitro(torneo, arbitro.getId())).isFalse();
         assertThatThrownBy(() -> arbitrosService.quitar(organizador, torneo, arbitro.getId()))
                 .extracting("codigo").isEqualTo(CodigoError.ARBITRO_NO_ENCONTRADO);
-    }
-
-    @Test
-    void seCambianHastaQueElTorneoTermina() {
-        // fuera de BORRADOR la base exige el torneo completo (V18)
-        jdbc.update("""
-                UPDATE torneo SET estado = 'CANCELADO', motivo_cancelacion = 'lluvia', modalidad = 'ONLINE',
-                    tipo_participante = 'INDIVIDUAL', valor_inscripcion = 0, pct_pozo_competidores = 90,
-                    pct_premio_rifa = 0, fecha_inicio = now(), cierre_inscripcion_en = now(),
-                    reglamento_texto = 'Reglas'
-                WHERE id = ?""", torneo);
-        entityManager.clear();
-
-        assertThatThrownBy(() -> arbitrosService.designar(organizador, torneo,
-                new DesignarArbitroRequest(arbitro.getId(), LOS_DOS)))
-                .extracting("codigo").isEqualTo(CodigoError.TORNEO_NO_EDITABLE);
-    }
-
-    @Test
-    void elTorneoDeOtroNoExiste() {
-        Long otro = usuario("otro_arb", "ORGANIZADOR").getId();
-
-        assertThatThrownBy(() -> arbitrosService.listar(otro, torneo))
-                .extracting("codigo").isEqualTo(CodigoError.TORNEO_NO_ENCONTRADO);
-        assertThatThrownBy(() -> arbitrosService.designar(otro, torneo,
-                new DesignarArbitroRequest(arbitro.getId(), LOS_DOS)))
-                .extracting("codigo").isEqualTo(CodigoError.TORNEO_NO_ENCONTRADO);
     }
 
     @Test

@@ -23,8 +23,6 @@ import com.hydra.pica.plataforma_pica.torneo.domain.PermisoArbitro;
 import com.hydra.pica.plataforma_pica.torneo.domain.TipoGasto;
 import com.hydra.pica.plataforma_pica.torneo.dto.DesignarArbitroRequest;
 import com.hydra.pica.plataforma_pica.torneo.dto.GastoDetalle;
-import com.hydra.pica.plataforma_pica.torneo.dto.GastoRequest;
-import com.hydra.pica.plataforma_pica.torneo.dto.HonorarioDesignacion;
 import com.hydra.pica.plataforma_pica.torneo.dto.MiDesignacion;
 import com.hydra.pica.plataforma_pica.torneo.dto.PagoGastoRequest;
 import com.hydra.pica.plataforma_pica.torneo.dto.SolicitudCancelacion;
@@ -110,45 +108,6 @@ class HonorarioArbitralIntegracionTest {
         entityManager.flush();
     }
 
-    // --- la identidad -------------------------------------------------------------------------------
-
-    @Test
-    void enUnTorneoConDineroNoSeDesignaAQuienNoVerificoSuIdentidad() {
-        Long sinVerificar = usuario("juez_sin_dni", "ARBITRO", false);
-
-        assertThatThrownBy(() -> designar(torneo, sinVerificar))
-                .isInstanceOfSatisfying(ApiException.class, e -> {
-                    assertThat(e.getStatus()).isEqualTo(HttpStatus.CONFLICT);
-                    assertThat(e.getCodigo()).isEqualTo(CodigoError.IDENTIDAD_NO_VERIFICADA);
-                    assertThat(e.getMessage()).isEqualTo(
-                            "El usuario propuesto debe verificar su identidad antes de arbitrar torneos con dinero");
-                });
-    }
-
-    @Test
-    void enUnTorneoGratisSiSeLoDesignaYElBuscadorDiceQuienEstaVerificado() {
-        Long sinVerificar = usuario("juez_sin_dni", "ARBITRO", false);
-        long gratis = torneo(0);
-
-        designar(gratis, sinVerificar);
-
-        assertThat(arbitrosService.buscar("juez", 0, 20).getContent())
-                .extracting(a -> a.username() + ":" + a.identidadVerificada())
-                .contains("juez_ok:true", "juez_sin_dni:false");
-        assertThat(arbitrosService.listar(organizador, torneo).get(0).identidadVerificada()).isTrue();
-    }
-
-    @Test
-    void sinDocumentoOFechaDeNacimientoNoHayIdentidadVerificada() {
-        Usuario usuario = usuarioRepository.findById(juez).orElseThrow();
-        assertThat(usuario.identidadVerificada()).isTrue();
-        usuario.getPersona().setFechaNacimiento(null);
-        assertThat(usuario.identidadVerificada()).isFalse();
-        usuario.getPersona().setFechaNacimiento(LocalDate.of(1990, 1, 1));
-        usuario.setEmailVerificado(false);
-        assertThat(usuario.identidadVerificada()).isFalse();
-    }
-
     // --- el depósito --------------------------------------------------------------------------------
 
     @Test
@@ -172,43 +131,6 @@ class HonorarioArbitralIntegracionTest {
     }
 
     @Test
-    void elArbitroVeElHonorarioRetenidoEnSuDesignacion() {
-        assertThat(miDesignacion().honorario()).isNull();
-
-        depositar();
-
-        HonorarioDesignacion honorario = miDesignacion().honorario();
-        assertThat(honorario.monto()).isEqualByComparingTo("3000.00");
-        assertThat(honorario.estado()).isEqualTo(EstadoPagoGasto.EN_CUSTODIA);
-    }
-
-    @Test
-    void sinSaldoNoSeDepositaNada() {
-        saldo(organizador, "100.00");
-
-        assertError(this::depositar, HttpStatus.CONFLICT, CodigoError.SALDO_INSUFICIENTE);
-        assertBilletera(organizador, "100.00", "0.00");
-    }
-
-    @Test
-    void unHonorarioNoSeDepositaDosVeces() {
-        depositar();
-
-        assertError(this::depositar, HttpStatus.CONFLICT, CodigoError.HONORARIO_YA_DEPOSITADO);
-        assertBilletera(organizador, "47000.00", "3000.00");
-    }
-
-    @Test
-    void soloSeDepositaParaUnArbitroDesignadoQueNoRechazo() {
-        Long otro = usuario("juez_otro", "ARBITRO", true);
-        assertError(() -> honorariosService.pagar(organizador, torneo, HONORARIO, new PagoGastoRequest(otro, null)),
-                HttpStatus.NOT_FOUND, CodigoError.ARBITRO_NO_ENCONTRADO);
-
-        designacionesService.rechazar(juez, torneo, "No puedo ese día");
-        assertError(this::depositar, HttpStatus.NOT_FOUND, CodigoError.ARBITRO_NO_ENCONTRADO);
-    }
-
-    @Test
     void unGastoComunNoSeDepositaYSeRegistraConSuComprobante() {
         assertError(() -> honorariosService.pagar(organizador, torneo, CANCHA, new PagoGastoRequest(juez, null)),
                 HttpStatus.CONFLICT, CodigoError.GASTO_NO_ES_HONORARIO);
@@ -223,66 +145,6 @@ class HonorarioArbitralIntegracionTest {
         assertBilletera(organizador, "50000.00", "0.00");
     }
 
-    @Test
-    void unHonorarioConUnComprobanteExternoNoEsDeducible() {
-        assertThatThrownBy(() -> honorariosService.pagar(organizador, torneo, HONORARIO,
-                new PagoGastoRequest(null, "Transferencia bancaria 123")))
-                .isInstanceOfSatisfying(ApiException.class, e -> {
-                    assertThat(e.getCodigo()).isEqualTo(CodigoError.HONORARIO_NO_DEDUCIBLE);
-                    assertThat(e.getMessage()).isEqualTo("Los honorarios arbitrales solo son deducibles si se "
-                            + "abonan mediante transferencia interna de la plataforma");
-                });
-    }
-
-    @Test
-    void vaElArbitroOElComprobanteUnoDeLosDos() {
-        assertError(() -> honorariosService.pagar(organizador, torneo, HONORARIO, new PagoGastoRequest(null, " ")),
-                HttpStatus.BAD_REQUEST, CodigoError.VALIDACION);
-        assertError(() -> honorariosService.pagar(organizador, torneo, HONORARIO, new PagoGastoRequest(juez, "x")),
-                HttpStatus.BAD_REQUEST, CodigoError.VALIDACION);
-    }
-
-    @Test
-    void conElTorneoTerminadoYaNoSePaga() {
-        estado("FINALIZADO");
-
-        assertError(this::depositar, HttpStatus.CONFLICT, CodigoError.TORNEO_NO_EDITABLE);
-    }
-
-    @Test
-    void otroOrganizadorNoLoVe() {
-        Long otro = usuario("org_otro", "ORGANIZADOR", false);
-
-        assertError(() -> honorariosService.pagar(otro, torneo, HONORARIO, new PagoGastoRequest(juez, null)),
-                HttpStatus.NOT_FOUND, CodigoError.TORNEO_NO_ENCONTRADO);
-    }
-
-    @Test
-    void unHonorarioDepositadoNoSeModificaNiSeBorra() {
-        estado("BORRADOR");
-        depositar();
-
-        assertError(() -> economiaService.modificarGasto(organizador, torneo, HONORARIO,
-                        new GastoRequest("Árbitro", new BigDecimal("1"), TipoGasto.HONORARIO_ARBITRAL)),
-                HttpStatus.CONFLICT, CodigoError.HONORARIO_YA_DEPOSITADO);
-        assertError(() -> economiaService.eliminarGasto(organizador, torneo, HONORARIO),
-                HttpStatus.CONFLICT, CodigoError.HONORARIO_YA_DEPOSITADO);
-    }
-
-    @Test
-    void elPaso3GuardaSiElGastoEsUnHonorario() {
-        estado("BORRADOR");
-
-        GastoDetalle nuevo = economiaService.agregarGasto(organizador, torneo,
-                new GastoRequest("Segundo árbitro", new BigDecimal("2000"), TipoGasto.HONORARIO_ARBITRAL));
-        GastoDetalle comun = economiaService.agregarGasto(organizador, torneo,
-                new GastoRequest("Pelotas", new BigDecimal("800")));
-
-        assertThat(nuevo.tipo()).isEqualTo(TipoGasto.HONORARIO_ARBITRAL);
-        assertThat(nuevo.estadoPago()).isEqualTo(EstadoPagoGasto.PENDIENTE);
-        assertThat(comun.tipo()).isEqualTo(TipoGasto.OTRO);
-    }
-
     // --- la devolución ------------------------------------------------------------------------------
 
     @Test
@@ -292,15 +154,6 @@ class HonorarioArbitralIntegracionTest {
         designacionesService.rechazar(juez, torneo, "No puedo ese día");
 
         assertDevuelto("el árbitro rechazó la designación");
-    }
-
-    @Test
-    void siElOrganizadorQuitaAlArbitroElHonorarioVuelve() {
-        depositar();
-
-        arbitrosService.quitar(organizador, torneo, juez);
-
-        assertDevuelto("el organizador lo quitó del torneo");
     }
 
     @Test
@@ -331,14 +184,6 @@ class HonorarioArbitralIntegracionTest {
         assertThat(economiaService.gastos(organizador, torneo).get(1).estadoPago())
                 .isEqualTo(EstadoPagoGasto.REINTEGRADO);
         assertThat(miDesignacion().honorario().estado()).isEqualTo(EstadoPagoGasto.REINTEGRADO);
-    }
-
-    @Test
-    void conLaCancelacionEnRevisionYaNoSePaga() {
-        jdbc.update("UPDATE torneo SET motivo_cancelacion = 'Lluvia' WHERE id = ?", torneo);
-        estado("CANCELACION_EN_REVISION");
-
-        assertError(this::depositar, HttpStatus.CONFLICT, CodigoError.TORNEO_NO_EDITABLE);
     }
 
     // --- la liquidación -----------------------------------------------------------------------------

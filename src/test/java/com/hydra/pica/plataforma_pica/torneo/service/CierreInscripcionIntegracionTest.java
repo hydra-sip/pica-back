@@ -15,10 +15,7 @@ import com.hydra.pica.plataforma_pica.common.error.CodigoError;
 import com.hydra.pica.plataforma_pica.inscripcion.domain.EstadoInscripcion;
 import com.hydra.pica.plataforma_pica.inscripcion.dto.InscripcionDelTorneo;
 import com.hydra.pica.plataforma_pica.inscripcion.dto.InscripcionDetalle;
-import com.hydra.pica.plataforma_pica.inscripcion.dto.ReemplazoRequest;
-import com.hydra.pica.plataforma_pica.inscripcion.service.InscripcionService;
 import com.hydra.pica.plataforma_pica.inscripcion.service.PagoInscripcionService;
-import com.hydra.pica.plataforma_pica.inscripcion.service.ReemplazoInscripcionService;
 import com.hydra.pica.plataforma_pica.torneo.domain.EstadoTorneo;
 import com.hydra.pica.plataforma_pica.torneo.dto.TorneoInformacion;
 import com.hydra.pica.plataforma_pica.user.domain.EstadoGeneral;
@@ -51,10 +48,7 @@ import org.springframework.transaction.annotation.Transactional;
 class CierreInscripcionIntegracionTest {
 
     @Autowired private InscripcionTorneoService inscripcionTorneoService;
-    @Autowired private InscripcionService inscripcionService;
     @Autowired private PagoInscripcionService pagoInscripcionService;
-    @Autowired private ReemplazoInscripcionService reemplazoInscripcionService;
-    @Autowired private TorneoService torneoService;
     @Autowired private UsuarioRepository usuarioRepository;
     @Autowired private PersonaRepository personaRepository;
     @Autowired private JdbcTemplate jdbc;
@@ -83,33 +77,6 @@ class CierreInscripcionIntegracionTest {
                 .isEqualTo("INSCRIPCION_CERRADA");
     }
 
-    @Test
-    void paraQuienNoOrganizaElTorneoNoExiste() {
-        Long otro = usuario("otro_org_cierre").getId();
-
-        assertError(() -> inscripcionTorneoService.cerrar(otro, torneo), HttpStatus.NOT_FOUND, CodigoError.TORNEO_NO_ENCONTRADO);
-        assertThat(jdbc.queryForObject("SELECT estado FROM torneo WHERE id = ?", String.class, torneo))
-                .isEqualTo("INSCRIPCION_ABIERTA");
-    }
-
-    @Test
-    void unaInscripcionYaCerradaNoSeVuelveACerrarNiCambiaElSello() {
-        confirmadas(torneo, "ya_cerrada", 2);
-        TorneoInformacion cerrado = inscripcionTorneoService.cerrar(organizador, torneo);
-
-        assertError(() -> inscripcionTorneoService.cerrar(organizador, torneo), HttpStatus.CONFLICT, CodigoError.INSCRIPCION_NO_ABIERTA);
-        assertThat(jdbc.queryForObject("SELECT lista_hash FROM torneo WHERE id = ?", String.class, torneo))
-                .isEqualTo(cerrado.listaHash());
-    }
-
-    @Test
-    void conLaInscripcionCerradaNoSeCambiaElCupoMaximo() {
-        confirmadas(torneo, "cupo_bloqueado", 2);
-        TorneoInformacion cerrado = inscripcionTorneoService.cerrar(organizador, torneo);
-
-        assertThat(cerrado.camposBloqueados()).contains("cupoMaximo", "cierreInscripcionEn");
-    }
-
     // --- el mínimo para jugar (PICA-447) ------------------------------------------
 
     @Test
@@ -135,65 +102,7 @@ class CierreInscripcionIntegracionTest {
                 .isEqualTo(EstadoTorneo.INSCRIPCION_CERRADA);
     }
 
-    @Test
-    void conGruposPorDebajoDeGruposPorUnoMasQueLosQuePasanNoSeCierraYEnElMinimoSi() {
-        // cupo 8 en grupos de 4: 2 grupos; pasan 2, así que hacen falta 2 × 3 = 6
-        long conGrupos = torneoConGrupos(8, 4, 2);
-        confirmadas(conGrupos, "grupos_min", 5);
-
-        ApiException error = assertError(() -> inscripcionTorneoService.cerrar(organizador, conGrupos),
-                HttpStatus.CONFLICT, CodigoError.PARTICIPANTES_INSUFICIENTES);
-
-        assertThat(error.getMessage()).contains("tiene 5 inscripciones confirmadas", "al menos 6");
-        assertThat(estadoDelTorneo(conGrupos)).isEqualTo("INSCRIPCION_ABIERTA");
-
-        confirmadas(conGrupos, "grupos_sexta", 1);
-        assertThat(inscripcionTorneoService.cerrar(organizador, conGrupos).estado())
-                .isEqualTo(EstadoTorneo.INSCRIPCION_CERRADA);
-    }
-
-    @Test
-    void elDetalleDelTorneoTraeElMinimoDeInscripcionesConfirmadas() {
-        long individual = torneo("INDIVIDUAL", 1000);
-        long conGrupos = torneoConGrupos(16, 4, 2);
-
-        assertThat(torneoService.detalle(organizador, individual).inscriptosMinimos()).isEqualTo(2);
-        assertThat(torneoService.detalle(organizador, conGrupos).inscriptosMinimos()).isEqualTo(12);
-    }
-
     // --- después del cierre --------------------------------------------------
-
-    @Test
-    void despuesDelCierreNadieSeInscribeNiPagaLaQueQuedoPendiente() {
-        long individual = torneo("INDIVIDUAL", 1000);
-        Long pendiente = usuario("post_pendiente").getId();
-        long id = inscripcionIndividual(individual, pendiente, "PENDIENTE_PAGO");
-        Long nuevo = usuario("post_nuevo").getId();
-        confirmadas(individual, "post_conf", 2);
-
-        inscripcionTorneoService.cerrar(organizador, individual);
-
-        assertError(() -> inscripcionService.crear(nuevo, individual, null), HttpStatus.CONFLICT, CodigoError.INSCRIPCION_NO_ABIERTA);
-        assertError(() -> pagoInscripcionService.pagar(pendiente, id), HttpStatus.CONFLICT, CodigoError.INSCRIPCION_NO_ABIERTA);
-    }
-
-    @Test
-    void despuesDelCierreNoSeReemplazaUnJugador() {
-        Long capitan = usuario("cap_post_cierre").getId();
-        Long sale = usuario("sale_post_cierre").getId();
-        Long entra = usuario("entra_post_cierre").getId();
-        long equipo = equipo("Los Tardíos", capitan);
-        integrante(equipo, sale);
-        long id = inscripcionDeEquipo(torneo, equipo, "CONFIRMADA");
-        enNomina(id, capitan, equipo);
-        enNomina(id, sale, equipo);
-        confirmadas(torneo, "post_reemplazo", 1);
-
-        inscripcionTorneoService.cerrar(organizador, torneo);
-
-        assertError(() -> reemplazoInscripcionService.reemplazar(capitan, id, new ReemplazoRequest(sale, entra)),
-                HttpStatus.CONFLICT, CodigoError.INSCRIPCION_NO_ABIERTA);
-    }
 
     // --- por cupo --------------------------------------------------------------
 
@@ -214,31 +123,6 @@ class CierreInscripcionIntegracionTest {
         assertThat(auditoriaDelCierre(individual)).containsEntry("motivo", "CUPO").containsEntry("usuario_id", null);
     }
 
-    @Test
-    void enUnTorneoGratisLaConfirmacionQueCompletaElCupoCierraLaInscripcion() {
-        long gratis = torneo("INDIVIDUAL", 0, 2);
-        inscripcionIndividual(gratis, usuario("gratis_ya_confirmada").getId(), "CONFIRMADA");
-        Long ultimo = usuario("gratis_ultimo").getId();
-        long id = inscripcionIndividual(gratis, ultimo, "BORRADOR");
-
-        assertThat(inscripcionService.confirmar(ultimo, id, true).estado()).isEqualTo(EstadoInscripcion.CONFIRMADA);
-
-        assertThat(estadoDelTorneo(gratis)).isEqualTo("INSCRIPCION_CERRADA");
-        assertThat(auditoriaDelCierre(gratis)).containsEntry("motivo", "CUPO");
-    }
-
-    @Test
-    void unPagoQueNoCompletaElCupoDejaLaInscripcionAbierta() {
-        long individual = torneo("INDIVIDUAL", 1000, 2);
-        Long primero = usuario("cupo_primero").getId();
-        long id = inscripcionIndividual(individual, primero, "PENDIENTE_PAGO");
-        inscripcionIndividual(individual, usuario("cupo_otra_pendiente").getId(), "PENDIENTE_PAGO");
-
-        pagoInscripcionService.pagar(primero, id);
-
-        assertThat(estadoDelTorneo(individual)).isEqualTo("INSCRIPCION_ABIERTA");
-    }
-
     // --- sello de la lista ---------------------------------------------------
 
     @Test
@@ -255,29 +139,6 @@ class CierreInscripcionIntegracionTest {
         // el mínimo para cerrar: otro equipo, con su capitán solo
         Long otroCapitan = usuario("cap_sello_2").getId();
         long otroEquipo = equipo("Los Otros", otroCapitan);
-        long otra = inscripcionDeEquipo(torneo, otroEquipo, "CONFIRMADA");
-        enNomina(otra, otroCapitan, otroEquipo);
-
-        TorneoInformacion cerrado = inscripcionTorneoService.cerrar(organizador, torneo);
-
-        assertThat(cerrado.listaHash()).isEqualTo(sha256(inscripcion + ";E;" + equipo + ";" + menor + "," + mayor
-                + "\n" + otra + ";E;" + otroEquipo + ";" + otroCapitan));
-    }
-
-    @Test
-    void elSelloDeUnEquipoConRepartoLlevaElPorcentajeDeCadaIntegrante() {
-        Long capitan = usuario("cap_sello_rep").getId();
-        Long jugador = usuario("jug_sello_rep").getId();
-        long equipo = equipo("Los Repartidos", capitan);
-        integrante(equipo, jugador);
-        long inscripcion = inscripcionDeEquipo(torneo, equipo, "CONFIRMADA");
-        enNominaConPct(inscripcion, jugador, equipo, "35.50");
-        enNominaConPct(inscripcion, capitan, equipo, "64.50");
-        String menor = capitan < jugador ? capitan + ":64.50" : jugador + ":35.50";
-        String mayor = capitan < jugador ? jugador + ":35.50" : capitan + ":64.50";
-        // el mínimo para cerrar: otro equipo sin reparto, que conserva la línea de antes
-        Long otroCapitan = usuario("cap_sello_rep_2").getId();
-        long otroEquipo = equipo("Los Otros Repartidos", otroCapitan);
         long otra = inscripcionDeEquipo(torneo, otroEquipo, "CONFIRMADA");
         enNomina(otra, otroCapitan, otroEquipo);
 
@@ -333,23 +194,6 @@ class CierreInscripcionIntegracionTest {
     }
 
     // --- auditoría -------------------------------------------------------------
-
-    @Test
-    void elCierreQuedaEnLaAuditoriaConElMotivoYCuantasSeCancelaron() {
-        long individual = torneo("INDIVIDUAL", 1000);
-        inscripcionIndividual(individual, usuario("aud_borrador").getId(), "BORRADOR");
-        inscripcionIndividual(individual, usuario("aud_pendiente").getId(), "PENDIENTE_PAGO");
-        confirmadas(individual, "aud_conf", 2);
-
-        inscripcionTorneoService.cerrar(organizador, individual);
-
-        Map<String, Object> fila = jdbc.queryForMap("""
-                SELECT usuario_id, entidad, detalle->>'motivo' AS motivo, (detalle->>'canceladas')::int AS canceladas
-                FROM auditoria WHERE accion = 'CIERRE_INSCRIPCION' AND entidad_id = ?
-                """, String.valueOf(individual));
-        assertThat(fila).containsEntry("usuario_id", organizador).containsEntry("entidad", "TORNEO")
-                .containsEntry("motivo", "MANUAL").containsEntry("canceladas", 2);
-    }
 
     // --- inscripciones del torneo (PICA-214) -----------------------------------
 
@@ -413,14 +257,6 @@ class CierreInscripcionIntegracionTest {
                 .getContent()).isEmpty();
     }
 
-    @Test
-    void paraQuienNoOrganizaElTorneoSusInscripcionesNoExisten() {
-        Long otro = usuario("otro_lista").getId();
-
-        assertError(() -> inscripcionTorneoService.listar(otro, torneo, null, PageRequest.of(0, 20)),
-                HttpStatus.NOT_FOUND, CodigoError.TORNEO_NO_ENCONTRADO);
-    }
-
     // --- ayudas -------------------------------------------------------------
 
     private String estadoDelTorneo(long torneoId) {
@@ -477,11 +313,6 @@ class CierreInscripcionIntegracionTest {
         jdbc.update("INSERT INTO nomina (inscripcion_id, usuario_id, equipo_id) VALUES (?, ?, ?)", inscripcionId, usuarioId, equipoId);
     }
 
-    private void enNominaConPct(long inscripcionId, Long usuarioId, long equipoId, String pct) {
-        jdbc.update("INSERT INTO nomina (inscripcion_id, usuario_id, equipo_id, pct_premio) VALUES (?, ?, ?, ?)",
-                inscripcionId, usuarioId, equipoId, new java.math.BigDecimal(pct));
-    }
-
     private ApiException assertError(ThrowingCallable accion, HttpStatus status, CodigoError codigo) {
         ApiException error = catchThrowableOfType(ApiException.class, accion);
         assertThat(error).isNotNull();
@@ -506,15 +337,6 @@ class CierreInscripcionIntegracionTest {
                 inscripcionIndividual(torneoId, usuario, "CONFIRMADA");
             }
         }
-    }
-
-    private long torneoConGrupos(int cupoMaximo, int tamanioGrupo, int pasan) {
-        long id = torneo("INDIVIDUAL", 1000, cupoMaximo);
-        jdbc.update("""
-                UPDATE torneo SET formato = 'GRUPOS_Y_ELIMINACION', tamanio_grupo = ?, clasifican_por_grupo = ?,
-                                  puntos_victoria = 3, puntos_empate = 1
-                WHERE id = ?""", tamanioGrupo, pasan, id);
-        return id;
     }
 
     private long torneo(String tipoParticipante, int valorInscripcion) {

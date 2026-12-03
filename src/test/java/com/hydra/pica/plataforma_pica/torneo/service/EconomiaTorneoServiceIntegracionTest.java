@@ -2,23 +2,13 @@ package com.hydra.pica.plataforma_pica.torneo.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.assertj.core.groups.Tuple.tuple;
 
 import java.math.BigDecimal;
-import java.time.Instant;
-import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 import com.hydra.pica.plataforma_pica.TestcontainersConfiguration;
-import com.hydra.pica.plataforma_pica.common.error.ApiException;
-import com.hydra.pica.plataforma_pica.common.error.CodigoError;
-import com.hydra.pica.plataforma_pica.common.error.ErrorCampo;
-import com.hydra.pica.plataforma_pica.torneo.domain.Modalidad;
-import com.hydra.pica.plataforma_pica.torneo.domain.TipoParticipante;
 import com.hydra.pica.plataforma_pica.torneo.dto.EconomiaTorneo;
 import com.hydra.pica.plataforma_pica.torneo.dto.EconomiaTorneoRequest;
 import com.hydra.pica.plataforma_pica.torneo.dto.GastoDetalle;
@@ -32,22 +22,20 @@ import com.hydra.pica.plataforma_pica.user.domain.Usuario;
 import com.hydra.pica.plataforma_pica.user.repository.PersonaRepository;
 import com.hydra.pica.plataforma_pica.user.repository.UsuarioRepository;
 import jakarta.persistence.EntityManager;
-import org.assertj.core.api.MapAssert;
-import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Paso 3 del asistente (HU-601, PICA-203) contra Postgres, con V19: el reparto en tres que suma 100, el tope de la
- * comisión, los premios por puesto, los gastos previstos y el resumen. Cada test hace rollback al terminar.
+ * Paso 3 del asistente (HU-601, PICA-203) contra Postgres, con V19: los premios por puesto y los gastos previstos
+ * guardados, el CHECK del gasto pagado y el resumen con la suma de la base. Las validaciones están en
+ * EconomiaTorneoServiceTest. Cada test hace rollback al terminar.
  */
 @SpringBootTest
 @ActiveProfiles("dev")
@@ -63,13 +51,11 @@ class EconomiaTorneoServiceIntegracionTest {
     @Autowired private EntityManager entityManager;
 
     private Long organizador;
-    private Long otro;
     private Long torneo;
 
     @BeforeEach
     void escenario() {
         organizador = usuario("org_eco").getId();
-        otro = usuario("otro_eco").getId();
         torneo = conCupo(16);
     }
 
@@ -88,31 +74,6 @@ class EconomiaTorneoServiceIntegracionTest {
         assertThat(economia.totalAPagar()).isEqualByComparingTo("22000");
         assertThat(economia.premios()).extracting(EconomiaTorneo.PremioPuesto::puesto).containsExactly(1, 2, 3);
         assertThat(torneoService.detalle(organizador, torneo).economia().premios()).hasSize(3);
-    }
-
-    @Test
-    void enBorradorLosGastosAdministrativosSonLosVigentes() {
-        economiaService.actualizarEconomia(organizador, torneo, request("20000", "100"));
-        entityManager.flush();
-        jdbc.update("UPDATE parametro_plataforma SET valor = 7.5 WHERE clave = 'GASTOS_ADMINISTRATIVOS'");
-        entityManager.clear();
-
-        EconomiaTorneo economia = torneoService.detalle(organizador, torneo).economia();
-
-        assertThat(economia.pctGastosAdministrativos()).isEqualByComparingTo("7.5");
-        assertThat(economia.totalAPagar()).isEqualByComparingTo("21500");
-    }
-
-    @Test
-    void losPremiosNoPasanDeCienNiDelCupo() {
-        assertThatValidacion(() -> economiaService.actualizarEconomia(organizador, torneo,
-                request("20000", "60", "50")))
-                .containsEntry("premios", ErrorCampo.Codigo.PREMIOS_INVALIDOS);
-
-        Long chico = conCupo(2);
-        assertThatValidacion(() -> economiaService.actualizarEconomia(organizador, chico,
-                request("20000", "50", "30", "20")))
-                .containsEntry("premios", ErrorCampo.Codigo.PREMIOS_INVALIDOS);
     }
 
     @Test
@@ -146,16 +107,6 @@ class EconomiaTorneoServiceIntegracionTest {
     }
 
     @Test
-    void unGastoQueNoEsDelTorneoNoExiste() {
-        assertThatThrownBy(() -> economiaService.modificarGasto(organizador, torneo, 9, gasto("Alquiler", "1")))
-                .isInstanceOf(ApiException.class)
-                .extracting("codigo").isEqualTo(CodigoError.GASTO_NO_ENCONTRADO);
-        assertThatThrownBy(() -> economiaService.gastos(otro, torneo))
-                .isInstanceOf(ApiException.class)
-                .extracting("codigo").isEqualTo(CodigoError.TORNEO_NO_ENCONTRADO);
-    }
-
-    @Test
     void unGastoPagadoNecesitaBeneficiarioYComprobante() {
         economiaService.agregarGasto(organizador, torneo, gasto("Alquiler", "30000"));
         entityManager.flush();
@@ -186,58 +137,11 @@ class EconomiaTorneoServiceIntegracionTest {
         assertThat(resumen.totalAPagar()).isEqualByComparingTo("22000");
     }
 
-    @Test
-    void sinParteEconomicaElResumenVieneVacio() {
-        ResumenEconomico resumen = economiaService.resumen(organizador, torneo);
-
-        assertThat(resumen.participantes()).isEqualTo(16);
-        assertThat(resumen.recaudacion()).isNull();
-        assertThat(resumen.pozoNeto()).isNull();
-        assertThat(resumen.gastos()).isEqualByComparingTo("0");
-        assertThat(resumen.premios()).isEmpty();
-    }
-
-    // --- dueño y estado -------------------------------------------------------
-
-    @Test
-    void fueraDeBorradorNoSeTocaLaEconomiaNiLosGastos() {
-        economiaService.actualizarEconomia(organizador, torneo, request("20000", "100"));
-        torneoService.actualizarInformacion(organizador, torneo, completo());
-        entityManager.flush();
-        jdbc.update("UPDATE torneo SET estado = 'INSCRIPCION_ABIERTA' WHERE id = ?", torneo);
-        entityManager.clear();
-
-        assertThatThrownBy(() -> economiaService.actualizarEconomia(organizador, torneo,
-                request("20000", "100")))
-                .isInstanceOf(ApiException.class)
-                .extracting("codigo").isEqualTo(CodigoError.TORNEO_NO_EDITABLE);
-        assertThatThrownBy(() -> economiaService.agregarGasto(organizador, torneo, gasto("Alquiler", "1")))
-                .isInstanceOf(ApiException.class)
-                .extracting("codigo").isEqualTo(CodigoError.TORNEO_NO_EDITABLE);
-        assertThat(economiaService.resumen(organizador, torneo).recaudacion()).isEqualByComparingTo("320000");
-    }
-
-    @Test
-    void elTorneoDeOtroOrganizadorNoExiste() {
-        assertThatThrownBy(() -> economiaService.actualizarEconomia(otro, torneo, request("1")))
-                .isInstanceOf(ApiException.class)
-                .extracting("codigo").isEqualTo(CodigoError.TORNEO_NO_ENCONTRADO);
-    }
-
     // --- helpers --------------------------------------------------------------
 
     private Long conCupo(int cupo) {
         return torneoService.crear(organizador, new InformacionTorneoRequest("Apertura F5", "Fútbol 5", null, null, null,
                 null, null, null, null, null, null, null, cupo, 2, null, null)).id();
-    }
-
-    private static InformacionTorneoRequest completo() {
-        Instant inicio = Instant.now().plus(14, ChronoUnit.DAYS);
-        Instant cierre = Instant.now().plus(7, ChronoUnit.DAYS);
-        return new InformacionTorneoRequest("Apertura F5", "Fútbol 5", null, null,
-                Modalidad.PRESENCIAL,
-                TipoParticipante.EQUIPO, "Club Mercedes", List.of(),
-                inicio, null, cierre, "Reglas", 16, 12, 5, 10);
     }
 
     private static EconomiaTorneoRequest request(String valor, String... premios) {
@@ -250,21 +154,6 @@ class EconomiaTorneoServiceIntegracionTest {
 
     private static List<String> premios(EconomiaTorneo economia) {
         return economia.premios().stream().map(p -> p.pct().stripTrailingZeros().toPlainString()).toList();
-    }
-
-    @SuppressWarnings("unchecked")
-    private static Map<String, ErrorCampo.Codigo> errores(Throwable error) {
-        assertThat(error).isInstanceOf(ApiException.class);
-        ApiException api = (ApiException) error;
-        assertThat(api.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
-        assertThat(api.getCodigo()).isEqualTo(CodigoError.VALIDACION);
-        Map<String, ErrorCampo.Codigo> porCampo = new LinkedHashMap<>();
-        ((List<ErrorCampo>) api.getPropiedades().get("errores")).forEach(e -> porCampo.putIfAbsent(e.campo(), e.codigo()));
-        return porCampo;
-    }
-
-    private static MapAssert<String, ErrorCampo.Codigo> assertThatValidacion(ThrowingCallable llamada) {
-        return assertThat(errores(catchThrowable(llamada)));
     }
 
     private Usuario usuario(String nombre) {
