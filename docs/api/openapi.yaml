@@ -3133,10 +3133,13 @@ paths:
         HU-301. Lo carga el capitán de uno de los dos lados: el jugador inscripto o el capitán del equipo (si no, 403
         `NO_ES_CAPITAN`). El partido tiene que estar en juego: torneo EN_CURSO, los dos rivales definidos y estado
         PROGRAMADO, CHECK_IN o EN_JUEGO (el check-in de HU-308 no es requisito); si no, 409
-        `PARTIDO_NO_EN_JUEGO`. En la llave: con empate van los dos penales y tienen que definir un ganador;
-        sin empate, sin penales (400 `VALIDACION`: `REQUERIDO` o `VALOR_INVALIDO` en `penalesLocal` /
-        `penalesVisitante`). En la fase de grupos (CR-02) se puede empatar y nunca hay penales (`VALOR_INVALIDO` si
-        vienen); un empate deja a los dos lados con `ganador: false`. Las mismas reglas valen para objetar y laudar. El partido queda RESULTADO_CARGADO, con `cargadoPor` y `objecionVenceEn` (ahora más
+        `PARTIDO_NO_EN_JUEGO`. El empate depende de la disciplina (`definicionEmpate` del partido, PICA-495): en
+        tenis, pádel, vóley y básquet (SIN_EMPATE) no se puede empatar nunca (400 `VALIDACION`: `VALOR_INVALIDO` en
+        `puntajeVisitante`) ni hay penales. En el resto, en la llave: con empate van los dos penales (PENALES, el
+        fútbol) o el desempate (DESEMPATE, el resto), en `penalesLocal` / `penalesVisitante`, y tienen que definir
+        un ganador; sin empate, sin ellos (400 `VALIDACION`: `REQUERIDO` o `VALOR_INVALIDO`). En la fase de grupos
+        (CR-02) se puede empatar y nunca hay penales (`VALOR_INVALIDO` si vienen); un empate deja a los dos lados
+        con `ganador: false`. Las mismas reglas valen para objetar y laudar. El partido queda RESULTADO_CARGADO, con `cargadoPor` y `objecionVenceEn` (ahora más
         `app.partidos.plazo-objecion`, 15 minutos por defecto): hasta entonces el rival lo acepta o lo objeta. Queda en
         la auditoría (MODIFICACION, entidad PARTIDO). La evidencia es opcional y va aparte, en
         `POST /partidos/{id}/evidencias`. 404 `PARTIDO_NO_ENCONTRADO`.
@@ -5560,6 +5563,13 @@ components:
         puedoSancionar:
           type: boolean
           description: 'Si quien consulta puede sancionar a sus jugadores (HU-803): el organizador o un árbitro que aceptó'
+        definicionEmpate:
+          type: string
+          enum: [PENALES, DESEMPATE, SIN_EMPATE]
+          description: >-
+            PICA-495: qué pasa si termina empatado, según la disciplina del torneo. PENALES (fútbol) y DESEMPATE (el
+            resto, como ajedrez) se cargan en `penalesLocal` / `penalesVisitante` en la llave; SIN_EMPATE (tenis,
+            pádel, vóley, básquet) no admite empate en ninguna fase.
     ObjecionDetalle:
       type: object
       required: [lado, motivo, puntajeLocal, puntajeVisitante, creadaEn]
@@ -5719,7 +5729,7 @@ components:
     ResultadoRequest:
       type: object
       required: [puntajeLocal, puntajeVisitante]
-      description: En la llave, los penales solo con empate, y tienen que definir un ganador. En la fase de grupos no hay penales y se puede empatar.
+      description: En la llave, los penales (o el desempate) solo con empate, y tienen que definir un ganador. En la fase de grupos no hay penales y se puede empatar. Según la disciplina (`definicionEmpate`), en tenis, pádel, vóley y básquet no se puede empatar nunca.
       properties:
         puntajeLocal: {type: integer, minimum: 0}
         puntajeVisitante: {type: integer, minimum: 0}

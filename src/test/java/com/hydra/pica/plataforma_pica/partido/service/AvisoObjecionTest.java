@@ -12,6 +12,7 @@ import java.util.Set;
 
 import com.hydra.pica.plataforma_pica.notificacion.domain.TipoNotificacion;
 import com.hydra.pica.plataforma_pica.notificacion.service.NotificacionService;
+import com.hydra.pica.plataforma_pica.partido.domain.DefinicionEmpate;
 import com.hydra.pica.plataforma_pica.partido.domain.EstadoPartido;
 import com.hydra.pica.plataforma_pica.partido.domain.FasePartido;
 import com.hydra.pica.plataforma_pica.partido.domain.Lado;
@@ -99,6 +100,7 @@ class AvisoObjecionTest {
         return new PartidoDetalle(10L, 1L, "Copa Test", "copa-test", 1, "Semifinal", FasePartido.ELIMINACION, 1,
                 EstadoPartido.OBJETADO, false, new LadoBracket(101L, "local Test", 2, null, true),
                 new LadoBracket(102L, "visitante Test", 1, null, false), null, null, "juez Test", Lado.LOCAL, null,
-                null, null, null, false, false);
+                null, null, null, false, false,
+                DefinicionEmpate.PENALES);
     }
 }

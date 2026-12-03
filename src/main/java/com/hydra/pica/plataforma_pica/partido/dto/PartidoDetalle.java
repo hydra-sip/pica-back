@@ -2,6 +2,7 @@ package com.hydra.pica.plataforma_pica.partido.dto;
 
 import java.time.Instant;
 
+import com.hydra.pica.plataforma_pica.partido.domain.DefinicionEmpate;
 import com.hydra.pica.plataforma_pica.partido.domain.EstadoPartido;
 import com.hydra.pica.plataforma_pica.partido.domain.FasePartido;
 import com.hydra.pica.plataforma_pica.partido.domain.Lado;
@@ -18,6 +19,7 @@ import com.hydra.pica.plataforma_pica.partido.domain.Lado;
  * @param puedoResolver   si quien consulta puede laudar la objeción pendiente: el organizador o un árbitro con permiso
  * @param puedoSancionar  si quien consulta puede sancionar a sus jugadores (HU-803): el organizador o un árbitro que
  *                        aceptó
+ * @param definicionEmpate qué pasa con un empate según la disciplina (PICA-495): penales, desempate o no se puede
  */
 public record PartidoDetalle(
         Long id,
@@ -41,5 +43,6 @@ public record PartidoDetalle(
         Lado miLado,
         ObjecionDetalle objecion,
         boolean puedoResolver,
-        boolean puedoSancionar) {
+        boolean puedoSancionar,
+        DefinicionEmpate definicionEmpate) {
 }
