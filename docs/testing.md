@@ -4,31 +4,51 @@ Cómo se prueba PICA, qué herramienta se usa en cada nivel y por qué, qué cor
 
 ## La pirámide
 
-Arriba de todo hay pocos E2E, solo de los flujos donde se mueve plata o se decide un resultado: son los más lentos y los más frágiles, así que no se usan para probar lo que se puede probar más abajo (el «cono de helado» al revés). Abajo están los tests rápidos y aislados: unitarios, controllers con MockMvc y los de Vitest.
+La forma que buscamos es la de la pirámide de Mike Cohn: muchos tests rápidos y aislados abajo, menos de integración en el medio y pocos E2E arriba. La referencia es el 70/20/10 que propone el Google Testing Blog («Just Say No to More End-to-End Tests», 2015). El mismo artículo aclara que la mezcla exacta depende de cada equipo y que lo que importa es mantener la forma. *Software Engineering at Google* (cap. 11) habla de 80/15/5.
 
-En el back, la integración pesa más que en la pirámide de manual: casi lo mismo que los unitarios y los controllers juntos. Es a propósito. La lógica que importa (custodia, liquidación, cupos, sorteos) vive en transacciones, bloqueos y SQL nativo, y probarla con la base mockeada daría tests verdes que no prueban nada. Igual cada test de integración tarda unos milisegundos, porque comparten el contenedor de Postgres y se deshacen con un rollback.
+- **Base**: unitarios, controllers con MockMvc y los de Vitest. Ninguno usa base de datos ni red, y no necesitan el sistema levantado.
+- **Medio**: integración contra Postgres real.
+- **Arriba**: los E2E de Playwright, solo de los flujos donde se mueve plata o se decide un resultado. Son los más lentos y los más frágiles, así que no se usan para probar lo que se puede probar más abajo (el «cono de helado»).
+
+| Nivel | Tests | Proporción |
+|---|---|---|
+| Base (unitarios, MockMvc y Vitest) | 3.053 | 81 % |
+| Integración | 681 | 18 % |
+| E2E | 22 | 1 % |
+
+Antes la integración del back pesaba casi lo mismo que la base: 1.385 casos contra 1.458. Muchos de esos tests de integración probaban reglas que no dependen de la base: una validación, un cálculo, un código de error. El 03/12/2026 se pasaron a unitarios, con los repositorios mockeados: la integración bajó a 681 casos. Además se sumaron 363 unitarios de las funciones puras del front.
+
+**Qué sigue en integración**: lo que solo se prueba en serio contra Postgres:
+- el SQL nativo, los CHECK y los índices parciales;
+- los bloqueos (`FOR UPDATE`) y la concurrencia;
+- las consultas con filtros, orden y paginado;
+- los listeners `AFTER_COMMIT`;
+- el camino feliz de cada flujo de plata, que termina verificando `BalanceCero`.
+
+Cada test de integración tarda unos milisegundos, porque comparten el contenedor de Postgres y se deshacen con un rollback.
 
 | Nivel | Repo | Herramienta | Tests | Tiempo en el CI |
 |---|---|---|---|---|
 | E2E (sistema levantado) | pica-web | Playwright (y axe para accesibilidad) | 22 | ~3 min, en paralelo con Vitest |
-| Integración (con base real) | pica-back | Spring Boot Test + Testcontainers (Postgres 16) | 1.287 en 104 clases | ~7 min, los tres niveles del back juntos |
-| Controllers (HTTP, sin base) | pica-back | `@WebMvcTest` + MockMvc | 393 en 45 clases | |
-| Unitarios | pica-back | JUnit 5 + Mockito + AssertJ | 370 en 57 clases | |
-| Componentes y páginas | pica-web | Vitest + Testing Library + MSW | 500 en 65 archivos | ~3 min, con el lint y el build |
-| Contrato inteligente | pica-contracts | Foundry (unitarios, fuzz, invariantes e integración) | 31 | ~2 min, con cobertura y Slither |
+| Integración (con base real) | pica-back | Spring Boot Test + Testcontainers (Postgres 16) | 681 en 109 clases | ~7 min, los tres niveles del back juntos |
+| Controllers (HTTP, sin base) | pica-back | `@WebMvcTest` + MockMvc | 412 en 51 clases | |
+| Unitarios | pica-back | JUnit 5 + Mockito + AssertJ | 1.662 en 191 clases | |
+| Funciones puras, componentes y páginas | pica-web | Vitest + Testing Library + MSW | 979 en 104 archivos | ~3 min, con el lint y el build |
+| Contrato inteligente | pica-contracts | Foundry (unitarios, fuzz, invariantes e integración) | 80 | ~2 min, con cobertura y Slither |
 
-Cantidades al 20/11/2026, contadas como las corre cada herramienta (un `@ParameterizedTest` cuenta un caso por fila): back 2.050 casos en 206 clases (`./mvnw verify`), front 500 en 65 archivos (`npm test`) y 22 E2E (`npm run e2e`: 17 de flujos y 5 de accesibilidad). En el back, las 104 clases de integración son la mitad: es donde está la plata y el SQL nativo, que no tiene sentido probar sin la base.
+Cantidades al 03/12/2026, contadas como las corre cada herramienta (un `@ParameterizedTest` cuenta un caso por fila): back 2.755 casos (`./mvnw verify`), front 979 (`npm test`) y 22 E2E (`npm run e2e`: 17 de flujos y 5 de accesibilidad). Los 80 de Foundry quedan aparte, porque prueban otro sistema.
 
 ## Qué se usa en cada nivel y por qué
 
 ### pica-back
-- **Unitarios (JUnit 5, Mockito, AssertJ)**: la lógica que no necesita base, por ejemplo cálculos, validaciones, el armado de un mail o qué hace un listener cuando falla el SMTP. Mockito solo reemplaza lo que está afuera de la unidad (el `EmailService`, un repositorio en un listener), nunca lo que se prueba.
+- **Unitarios (JUnit 5, Mockito, AssertJ)**: toda regla que no dependa de la base. Entran los cálculos, las validaciones, el armado de un mail y qué hace un listener cuando falla el SMTP. También los servicios, con los repositorios mockeados: qué excepción tiran, con su `CodigoError` y su status, qué devuelven y qué guardan (`ArgumentCaptor`). Mockito solo reemplaza a los colaboradores, nunca lo que se prueba. Si un servicio necesita más de unos 8 mocks, o los stubs terminan repitiendo la implementación, el test se queda en integración.
 - **Controllers (`@WebMvcTest` + MockMvc)**: el contrato HTTP sin levantar la base. Cubre el código de estado, la forma del JSON, el `ProblemDetail` con su `codigo`, y el 401 y el 403 por permiso (`@WithMockUser(authorities = ...)`). Un controller se prueba siempre por HTTP, nunca llamando al método.
-- **Integración (`@SpringBootTest` o `@DataJpaTest` + Testcontainers)**: el servicio con la base real (Postgres 16 en Docker, el mismo motor que en producción) y las migraciones de Flyway. Hay SQL nativo, CHECKs, índices parciales, bloqueos (`FOR UPDATE`) y baja lógica, y eso solo se prueba en serio contra Postgres: no se usa H2 ni repositorios mockeados. Cada test corre en una transacción que se deshace al final. Los flujos de plata además verifican al final que el balance cierre (`BalanceCero`).
+- **Integración (`@SpringBootTest` o `@DataJpaTest` + Testcontainers)**: lo que necesita la base para probarse en serio, con el servicio contra la base real (Postgres 16 en Docker, el mismo motor que en producción) y las migraciones de Flyway. Hay SQL nativo, CHECKs, índices parciales, bloqueos (`FOR UPDATE`) y baja lógica, y eso solo se prueba en serio contra Postgres: no se usa H2 ni repositorios mockeados. Cada test corre en una transacción que se deshace al final. Los flujos de plata además verifican al final que el balance cierre (`BalanceCero`).
 - **Concurrencia**: veinte pagos por el último lugar, cargas con la misma referencia y retiros simultáneos, con hilos reales contra la base.
-- **Cobertura**: JaCoCo, con un mínimo de 70 % de líneas que corta el build. Hoy: 94,8 % de líneas y 82,6 % de ramas.
+- **Cobertura**: JaCoCo, con un mínimo de 70 % de líneas que corta el build. Hoy: 95,9 % de líneas y 86,1 % de ramas.
 
 ### pica-web
+- **Vitest, funciones puras**: las validaciones, la economía del torneo, el recálculo del sorteo para la verificación pública, los reducers de cripto y los formatos se prueban sueltos, con su `*.test.ts` al lado.
 - **Vitest + Testing Library + MSW**: se renderiza la ruta real (`renderRuta`) y la API se contesta con los handlers de MSW, que siguen el contrato (`openapi.yaml`). Se busca por rol y texto accesible, como lo usa una persona, y se prueba lo que se ve y lo que se manda al back, no el estado interno de los componentes.
 - **Playwright (E2E)**: el front compilado sin mocks contra el back real (la imagen de `dev` con el seed). Cubre:
   - el login de cada rol;
