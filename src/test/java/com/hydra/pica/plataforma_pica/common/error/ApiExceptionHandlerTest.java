@@ -30,6 +30,7 @@ import org.springframework.web.bind.annotation.RestController;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -69,6 +70,15 @@ class ApiExceptionHandlerTest {
                 .andExpect(jsonPath("$.codigo").value("EMAIL_DUPLICADO"))
                 .andExpect(jsonPath("$.detail").value("ya existe"))
                 .andExpect(jsonPath("$.instance").value("/prueba/conflicto"));
+    }
+
+    @Test
+    @DisplayName("El error lleva el requestId del pedido en el cuerpo, para que el front lo muestre")
+    void elDeUnErrorDelApiExceptionHandlerVieneEnElBody() throws Exception {
+        mockMvc.perform(get("/prueba/conflicto").header("X-Request-Id", "id-del-error"))
+                .andExpect(status().isConflict())
+                .andExpect(header().string("X-Request-Id", "id-del-error"))
+                .andExpect(jsonPath("$.requestId").value("id-del-error"));
     }
 
     @Test

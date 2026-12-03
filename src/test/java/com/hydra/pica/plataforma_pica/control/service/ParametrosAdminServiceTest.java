@@ -28,10 +28,13 @@ import com.hydra.pica.plataforma_pica.user.repository.UsuarioRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpStatus;
 import org.springframework.test.util.ReflectionTestUtils;
 
 @ExtendWith(MockitoExtension.class)
@@ -178,6 +181,60 @@ class ParametrosAdminServiceTest {
                         org.assertj.core.groups.Tuple.tuple("GASTOS_ADMINISTRATIVOS", "admin_pica"),
                         org.assertj.core.groups.Tuple.tuple("GASTOS_ADMINISTRATIVOS_TOPE", "SISTEMA"),
                         org.assertj.core.groups.Tuple.tuple("MARGEN_CIERRE_INICIO_MIN", "SISTEMA"));
+    }
+
+    @ParameterizedTest(name = "{0} = {1}")
+    @CsvSource(delimiter = '|', value = {
+            "GASTOS_ADMINISTRATIVOS | 25 | No puede superar el tope",
+            "GASTOS_ADMINISTRATIVOS_TOPE | 8 | No puede ser menor que el % vigente de gastos administrativos",
+            "RETIRO_MINIMO | 600000 | No puede superar el retiro máximo",
+            "FAIR_PLAY_INICIAL | 120 | No puede superar el índice máximo",
+            "FAIR_PLAY_MAXIMO | 90 | No puede ser menor que el índice inicial",
+            "FAIR_PLAY_SANCION_LEVE | 20 | No puede restar más que una sanción media",
+            "FAIR_PLAY_SANCION_MEDIA | 40 | No puede restar más que una sanción grave",
+            "INDICE_ORGANIZADOR_CANCELACION | 40 | No puede restar más que una cancelación con gastos",
+            "INDICE_ORGANIZADOR_CANCELACION_CON_GASTOS | 10 | No puede restar menos que una cancelación sin gastos"})
+    @DisplayName("Cada regla de orden entre parámetros marca el error en el que se cambió")
+    void cadaReglaDeOrdenMarcaElErrorEnElParametroQueSeCambio(String clave, BigDecimal valor, String mensaje) {
+        when(parametroPlataformaRepository.bloquearTodos()).thenReturn(valoresDeLasMigraciones());
+
+        assertThatThrownBy(() -> service.actualizar(1L, Map.of(clave, valor)))
+                .isInstanceOfSatisfying(ApiException.class, ex -> {
+                    assertThat(ex.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+                    assertThat(erroresDe(ex)).containsExactly(
+                            new ErrorCampo(clave, ErrorCampo.Codigo.RANGO_INVALIDO, mensaje));
+                });
+        verify(auditoriaRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("Bajar los gastos y el tope juntos al mismo valor respeta la regla y se guarda")
+    void unTopeMenorALosGastosVigentesSePuedeGuardarSiLosGastosBajanJunto() {
+        List<ParametroPlataforma> base = valoresDeLasMigraciones();
+        when(parametroPlataformaRepository.bloquearTodos()).thenReturn(base);
+        when(usuarioRepository.getReferenceById(7L)).thenReturn(new Usuario());
+
+        service.actualizar(7L, Map.of("GASTOS_ADMINISTRATIVOS", BigDecimal.valueOf(8),
+                "GASTOS_ADMINISTRATIVOS_TOPE", BigDecimal.valueOf(8)));
+
+        assertThat(base.get(0).getValor()).isEqualByComparingTo("8");
+        assertThat(base.get(1).getValor()).isEqualByComparingTo("8");
+    }
+
+    /** Los valores con los que arrancan las migraciones, en el orden del admin. */
+    private static List<ParametroPlataforma> valoresDeLasMigraciones() {
+        return List.of(
+                parametro("GASTOS_ADMINISTRATIVOS", "10"),
+                parametro("GASTOS_ADMINISTRATIVOS_TOPE", "20"),
+                parametro("RETIRO_MINIMO", "1000"),
+                parametro("RETIRO_MAXIMO", "500000"),
+                parametro("FAIR_PLAY_INICIAL", "100"),
+                parametro("FAIR_PLAY_MAXIMO", "100"),
+                parametro("FAIR_PLAY_SANCION_LEVE", "5"),
+                parametro("FAIR_PLAY_SANCION_MEDIA", "15"),
+                parametro("FAIR_PLAY_SANCION_GRAVE", "30"),
+                parametro("INDICE_ORGANIZADOR_CANCELACION", "15"),
+                parametro("INDICE_ORGANIZADOR_CANCELACION_CON_GASTOS", "30"));
     }
 
     private static ParametroPlataforma parametro(String clave, String valor) {

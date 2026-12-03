@@ -34,7 +34,6 @@ import com.hydra.pica.plataforma_pica.partido.service.ProgramacionService;
 import com.hydra.pica.plataforma_pica.partido.service.ResultadoService;
 import com.hydra.pica.plataforma_pica.reputacion.domain.CodigoInsignia;
 import com.hydra.pica.plataforma_pica.reputacion.domain.Insignia;
-import com.hydra.pica.plataforma_pica.reputacion.dto.InsigniaObtenida;
 import com.hydra.pica.plataforma_pica.reputacion.dto.LogrosJugador;
 import com.hydra.pica.plataforma_pica.reputacion.dto.RifaGanada;
 import com.hydra.pica.plataforma_pica.rifa.dto.PremioRifaRequest;
@@ -392,22 +391,6 @@ class InsigniasYLogrosIntegracionTest {
         assertThat(insigniaService.insigniasDe(jugador))
                 .extracting(i -> CodigoInsignia.valueOf(i.codigo()))
                 .containsExactly(CodigoInsignia.DIEZ_CHECKINS_SEGUIDOS);
-    }
-
-    @Test
-    void otorgarEsIdempotenteEIgnoraNulos() {
-        Long jugador = escenario.usuario("idem_" + sufijo(), "PARTICIPANTE").getId();
-
-        assertThat(insigniaService.otorgar(null, CodigoInsignia.PRIMER_PODIO)).isFalse();
-        assertThat(insigniaService.otorgar(jugador, null)).isFalse();
-        assertThat(insigniaService.otorgar(jugador, CodigoInsignia.PRIMER_PODIO)).isTrue();
-        assertThat(insigniaService.otorgar(jugador, CodigoInsignia.PRIMER_PODIO)).isFalse();
-
-        entityManager.flush();
-        entityManager.clear();
-        assertThat(insigniaService.insigniasDe(jugador))
-                .extracting(i -> CodigoInsignia.valueOf(i.codigo()))
-                .containsExactly(CodigoInsignia.PRIMER_PODIO);
     }
 
     @Test

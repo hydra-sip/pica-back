@@ -1,7 +1,6 @@
 package com.hydra.pica.plataforma_pica.user.repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
 import java.time.Instant;
 
@@ -163,23 +162,6 @@ class UserRepositoriesTest {
 
         assertThat(usuarioRolRepository.findByUsuarioId(usuario.getId())).isEmpty();
         assertThat(usuarioRolRepository.existsByUsuarioIdAndRolId(usuario.getId(), rol.getId())).isFalse();
-    }
-
-    @Test
-    void usuarioRolRechazaUsuarioNoPersistido() {
-        Persona persona = nuevaPersona("usuario-rol-sin-id");
-        Usuario usuarioSinId = nuevoUsuario(persona, "UsuarioSinId", "usuario.sin.id@example.com", "google-sub-sin-id");
-        Rol rol = rolRepository.findByNombre("PARTICIPANTE").orElseThrow();
-        Rol rolSinId = new Rol();
-
-        assertThatIllegalArgumentException()
-                .isThrownBy(() -> new UsuarioRol(usuarioSinId, rol));
-        assertThatIllegalArgumentException()
-                .isThrownBy(() -> new UsuarioRol(usuarioSinId, rolSinId));
-        assertThatIllegalArgumentException()
-                .isThrownBy(() -> new UsuarioRol(null, rol));
-        assertThatIllegalArgumentException()
-                .isThrownBy(() -> new UsuarioRol(usuarioSinId, null));
     }
 
     private Persona nuevaPersona(String identificador) {

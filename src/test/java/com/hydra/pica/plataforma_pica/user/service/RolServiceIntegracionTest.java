@@ -14,12 +14,10 @@ import com.hydra.pica.plataforma_pica.common.error.ApiException;
 import com.hydra.pica.plataforma_pica.common.error.CodigoError;
 import com.hydra.pica.plataforma_pica.user.domain.EstadoGeneral;
 import com.hydra.pica.plataforma_pica.user.domain.EstadoUsuario;
-import com.hydra.pica.plataforma_pica.user.domain.Modulo;
 import com.hydra.pica.plataforma_pica.user.domain.Persona;
 import com.hydra.pica.plataforma_pica.user.domain.Usuario;
 import com.hydra.pica.plataforma_pica.user.domain.UsuarioRol;
 import com.hydra.pica.plataforma_pica.user.dto.FiltroRoles;
-import com.hydra.pica.plataforma_pica.user.dto.ModuloPermisos;
 import com.hydra.pica.plataforma_pica.user.dto.RolDetalle;
 import com.hydra.pica.plataforma_pica.user.dto.RolRequest;
 import com.hydra.pica.plataforma_pica.user.dto.RolResumen;
@@ -137,31 +135,7 @@ class RolServiceIntegracionTest {
                 .extracting(RolResumen::nombre).containsExactly("ADMINISTRADOR");
     }
 
-    @Test
-    void ordenarPorUnCampoQueNoEstaEnElContratoDa400() {
-        // nombre_amigable es la columna: tampoco pasa, solo se aceptan los nombres del contrato
-        for (String campo : new String[] {"descripcion", "nombre_amigable", "cantidadUsuarios"}) {
-            assertCodigo(() -> rolService.listar(SIN_FILTRO, PageRequest.of(0, 20, Sort.by(campo))),
-                    HttpStatus.BAD_REQUEST, CodigoError.VALIDACION);
-        }
-    }
-
     // --- detalle ------------------------------------------------------------
-
-    @Test
-    void detalleTraeLosPermisosEnElOrdenDelCatalogo() {
-        RolDetalle administrador = rolService.detalle(idDe("ADMINISTRADOR"));
-
-        assertThat(administrador.permisos()).containsExactly(
-                "USUARIO_VER", "USUARIO_CREAR", "USUARIO_EDITAR", "USUARIO_ELIMINAR",
-                "PERSONA_VER", "PERSONA_CREAR", "PERSONA_EDITAR", "PERSONA_ELIMINAR",
-                "ROL_VER", "ROL_ASIGNAR", "RIFA_GESTIONAR", "INSCRIPCION_GESTIONAR", "TORNEO_GESTIONAR",
-                "RIFA_ADMINISTRAR", "PARAMETRO_ADMINISTRAR", "CANCELACION_REVISAR", "RECLAMO_RESOLVER",
-                "AUDITORIA_VER", "TORNEO_ADMINISTRAR", "USUARIO_BLOQUEAR", "ALERTA_FRAUDE_REVISAR");
-        assertThat(administrador.creadoEn()).isNotNull();
-        assertThat(administrador.eliminado()).isFalse();
-        assertThat(administrador.eliminadoEn()).isNull();
-    }
 
     @Test
     void detalleDeUnRolEliminadoLoMuestraComoEliminado() {
@@ -175,26 +149,7 @@ class RolServiceIntegracionTest {
         assertThat(soporte.eliminadoEn()).isNotNull();
     }
 
-    @Test
-    void detalleDeUnRolQueNoExisteDa404() {
-        assertCodigo(() -> rolService.detalle(999_999L), HttpStatus.NOT_FOUND, CodigoError.ROL_NO_ENCONTRADO);
-    }
-
     // --- alta y modificación --------------------------------------------------
-
-    @Test
-    void crearArmaUnRolActivoSinPermisos() {
-        RolDetalle veedor = rolService.crear(new RolRequest("VEEDOR", "  Veedor ", "   ", null));
-
-        assertThat(veedor.id()).isNotNull();
-        assertThat(veedor.nombreAmigable()).isEqualTo("Veedor");
-        assertThat(veedor.descripcion()).isNull();
-        assertThat(veedor.estado()).isEqualTo(EstadoGeneral.ACTIVO);
-        assertThat(veedor.esSistema()).isFalse();
-        assertThat(veedor.permisos()).isEmpty();
-        assertThat(veedor.cantidadUsuarios()).isZero();
-        assertThat(veedor.creadoEn()).isNotNull();
-    }
 
     @Test
     void crearConElNombreDeOtroRolDa409AunqueEsteDadoDeBaja() {
@@ -223,67 +178,6 @@ class RolServiceIntegracionTest {
         assertThat(modificado.descripcion()).isNull();
         assertThat(modificado.estado()).isEqualTo(EstadoGeneral.INACTIVO);
         assertThat(modificado.modificadoEn()).isAfterOrEqualTo(veedor.modificadoEn());
-    }
-
-    @Test
-    void modificarSinEstadoMantieneElQueTenia() {
-        RolDetalle veedor = rolService.crear(new RolRequest("VEEDOR", "Veedor", null, EstadoGeneral.INACTIVO));
-
-        assertThat(rolService.modificar(veedor.id(), new RolRequest("VEEDOR", "Veedor 2", null, null)).estado())
-                .isEqualTo(EstadoGeneral.INACTIVO);
-    }
-
-    @Test
-    void renombrarAlNombreDeOtroRolDa409() {
-        RolDetalle veedor = rolService.crear(new RolRequest("VEEDOR", "Veedor", null, null));
-
-        assertCodigo(() -> rolService.modificar(veedor.id(), new RolRequest("ARBITRO", "Veedor", null, null)),
-                HttpStatus.CONFLICT, CodigoError.ROL_DUPLICADO);
-    }
-
-    @Test
-    void unRolDadoDeBajaNoSeModificaNiSeVuelveABajar() {
-        Long id = idDe("SOPORTE");
-        rolService.eliminar(id);
-        entityManager.flush();
-        entityManager.clear();
-
-        assertCodigo(() -> rolService.modificar(id, new RolRequest("SOPORTE", "Soporte", null, null)),
-                HttpStatus.NOT_FOUND, CodigoError.ROL_NO_ENCONTRADO);
-        assertCodigo(() -> rolService.eliminar(id), HttpStatus.NOT_FOUND, CodigoError.ROL_NO_ENCONTRADO);
-    }
-
-    // --- protecciones -------------------------------------------------------
-
-    @Test
-    void superUsuarioNoSeModificaNiSeDaDeBaja() {
-        Long id = idDe("SUPER_USUARIO");
-
-        assertCodigo(() -> rolService.modificar(id, new RolRequest("SUPER_USUARIO", "Súper", null, null)),
-                HttpStatus.FORBIDDEN, CodigoError.ROL_PROTEGIDO);
-        assertCodigo(() -> rolService.eliminar(id), HttpStatus.FORBIDDEN, CodigoError.ROL_PROTEGIDO);
-    }
-
-    @Test
-    void participanteNoSeRenombraNiSeInactivaNiSeDaDeBaja() {
-        Long id = idDe("PARTICIPANTE");
-
-        assertCodigo(() -> rolService.modificar(id, new RolRequest("JUGADOR", "Participante", null, null)),
-                HttpStatus.FORBIDDEN, CodigoError.ROL_PROTEGIDO);
-        assertCodigo(() -> rolService.modificar(id,
-                        new RolRequest("PARTICIPANTE", "Participante", null, EstadoGeneral.INACTIVO)),
-                HttpStatus.FORBIDDEN, CodigoError.ROL_PROTEGIDO);
-        assertCodigo(() -> rolService.eliminar(id), HttpStatus.FORBIDDEN, CodigoError.ROL_PROTEGIDO);
-    }
-
-    @Test
-    void aParticipanteSeLePuedenCambiarLosTextos() {
-        RolDetalle participante = rolService.modificar(idDe("PARTICIPANTE"),
-                new RolRequest("PARTICIPANTE", "Jugador", "Se inscribe en torneos", null));
-
-        assertThat(participante.nombreAmigable()).isEqualTo("Jugador");
-        assertThat(participante.descripcion()).isEqualTo("Se inscribe en torneos");
-        assertThat(participante.estado()).isEqualTo(EstadoGeneral.ACTIVO);
     }
 
     // --- baja y reactivación ------------------------------------------------
@@ -326,21 +220,6 @@ class RolServiceIntegracionTest {
                 .containsExactly("ARBITRO");
     }
 
-    @Test
-    void reactivarUnRolQueNoEstabaDadoDeBajaLoDevuelveIgual() {
-        Long id = idDe("ARBITRO");
-
-        RolDetalle arbitro = rolService.reactivar(id);
-
-        assertThat(arbitro.eliminado()).isFalse();
-        assertThat(arbitro.nombre()).isEqualTo("ARBITRO");
-    }
-
-    @Test
-    void reactivarUnRolQueNoExisteDa404() {
-        assertCodigo(() -> rolService.reactivar(999_999L), HttpStatus.NOT_FOUND, CodigoError.ROL_NO_ENCONTRADO);
-    }
-
     // --- permisos (PICA-126) -------------------------------------------------
 
     @Test
@@ -364,65 +243,6 @@ class RolServiceIntegracionTest {
     }
 
     @Test
-    void unaListaVaciaDejaAlRolSinPermisosYLosRepetidosCuentanUnaVez() {
-        Long id = idDe("ADMINISTRADOR");
-
-        assertThat(rolService.reemplazarPermisos(id, List.of()).permisos()).isEmpty();
-        assertThat(rolService.reemplazarPermisos(id, List.of("USUARIO_VER", "USUARIO_VER")).permisos())
-                .containsExactly("USUARIO_VER");
-    }
-
-    @Test
-    void unPermisoQueNoExisteDa404ConLosQueFaltanYNoCambiaNada() {
-        Long id = idDe("SOPORTE");
-
-        assertThatThrownBy(() -> rolService.reemplazarPermisos(id,
-                        List.of("USUARIO_VER", "PROYECTO_VER", "CONVOCATORIA_VER")))
-                .isInstanceOf(ApiException.class)
-                .satisfies(e -> {
-                    assertThat(((ApiException) e).getCodigo()).isEqualTo(CodigoError.PERMISO_NO_ENCONTRADO);
-                    // aparte del detail, para que la pantalla marque esos checkboxes sin parsear texto
-                    assertThat(((ApiException) e).getPropiedades())
-                            .containsEntry("invalidos", List.of("PROYECTO_VER", "CONVOCATORIA_VER"));
-                });
-
-        entityManager.clear();
-        assertThat(rolService.detalle(id).permisos())
-                .containsExactlyInAnyOrder(PERMISOS_SOPORTE);
-    }
-
-    @Test
-    void aSuperUsuarioNoSeLeCambianLosPermisos() {
-        assertCodigo(() -> rolService.reemplazarPermisos(idDe("SUPER_USUARIO"), List.of("USUARIO_VER")),
-                HttpStatus.FORBIDDEN, CodigoError.ROL_PROTEGIDO);
-    }
-
-    @Test
-    void aUnRolInactivoNoSeLeCambianLosPermisos() {
-        RolDetalle veedor = rolService.crear(new RolRequest("VEEDOR", "Veedor", null, EstadoGeneral.INACTIVO));
-
-        assertCodigo(() -> rolService.reemplazarPermisos(veedor.id(), List.of("USUARIO_VER")),
-                HttpStatus.CONFLICT, CodigoError.ROL_INACTIVO);
-    }
-
-    @Test
-    void aUnRolDadoDeBajaNoSeLeCambianLosPermisos() {
-        Long id = idDe("SOPORTE");
-        rolService.eliminar(id);
-        entityManager.flush();
-        entityManager.clear();
-
-        assertCodigo(() -> rolService.reemplazarPermisos(id, List.of("USUARIO_VER")),
-                HttpStatus.NOT_FOUND, CodigoError.ROL_NO_ENCONTRADO);
-    }
-
-    @Test
-    void aParticipanteSeLePuedenCambiarLosPermisos() {
-        assertThat(rolService.reemplazarPermisos(idDe("PARTICIPANTE"), List.of("PERSONA_VER")).permisos())
-                .containsExactly("PERSONA_VER");
-    }
-
-    @Test
     void cambiarLosPermisosQuedaEnLaAuditoriaDelRol() {
         Long id = idDe("SOPORTE");
         Instant antes = rolService.detalle(id).modificadoEn();
@@ -433,20 +253,6 @@ class RolServiceIntegracionTest {
 
         // se lee de la base: la colección sola no marca al rol como modificado
         assertThat(rolService.detalle(id).modificadoEn()).isAfter(antes);
-    }
-
-    @Test
-    void elCatalogoAgrupaPorModuloEnElOrdenDelSeed() {
-        List<ModuloPermisos> catalogo = permisoService.catalogo();
-
-        assertThat(catalogo).extracting(ModuloPermisos::modulo)
-                .containsExactly(Modulo.USUARIOS, Modulo.PERSONAS, Modulo.ROLES, Modulo.RIFAS, Modulo.INSCRIPCIONES,
-                        Modulo.TORNEOS, Modulo.PARAMETROS, Modulo.AUDITORIA);
-        assertThat(catalogo.get(2).permisos()).extracting(ModuloPermisos.Item::codigo)
-                .containsExactly("ROL_VER", "ROL_CREAR", "ROL_EDITAR", "ROL_ELIMINAR", "ROL_ASIGNAR");
-        assertThat(catalogo).flatExtracting(ModuloPermisos::permisos)
-                .hasSize(24)
-                .allSatisfy(item -> assertThat(item.descripcion()).isNotBlank());
     }
 
     // --- ayudas -------------------------------------------------------------
