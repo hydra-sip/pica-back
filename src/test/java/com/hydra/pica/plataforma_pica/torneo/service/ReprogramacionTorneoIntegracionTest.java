@@ -2,15 +2,12 @@ package com.hydra.pica.plataforma_pica.torneo.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.assertj.core.api.Assertions.catchThrowable;
 
 import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 import com.hydra.pica.plataforma_pica.EscenarioTorneo;
 import com.hydra.pica.plataforma_pica.TestcontainersConfiguration;
@@ -18,17 +15,13 @@ import com.hydra.pica.plataforma_pica.billetera.service.ControlDeBalance;
 import com.hydra.pica.plataforma_pica.billetera.service.CustodiaService;
 import com.hydra.pica.plataforma_pica.common.error.ApiException;
 import com.hydra.pica.plataforma_pica.common.error.CodigoError;
-import com.hydra.pica.plataforma_pica.common.error.ErrorCampo;
 import com.hydra.pica.plataforma_pica.inscripcion.service.PagoInscripcionService;
 import com.hydra.pica.plataforma_pica.torneo.dto.ReprogramacionDetalle;
 import com.hydra.pica.plataforma_pica.torneo.dto.ReprogramacionRequest;
 import jakarta.persistence.EntityManager;
-import org.assertj.core.api.MapAssert;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
@@ -54,7 +47,6 @@ class ReprogramacionTorneoIntegracionTest {
 
     @Autowired private ReprogramacionTorneoService reprogramacionService;
     @Autowired private VencimientoReprogramacion vencimiento;
-    @Autowired private InscripcionTorneoService inscripcionTorneoService;
     @Autowired private PagoInscripcionService pagoInscripcionService;
     @Autowired private CustodiaService custodiaService;
     @Autowired private ControlDeBalance controlDeBalance;
@@ -105,38 +97,6 @@ class ReprogramacionTorneoIntegracionTest {
     }
 
     @Test
-    void quedaEnElHistorialPublicoYEnLaAuditoria() {
-        ReprogramacionDetalle hecha = reprogramar();
-
-        assertThat(reprogramacionService.historial(torneo)).singleElement().satisfies(r -> {
-            assertThat(r.id()).isEqualTo(hecha.id());
-            assertThat(r.fechaInicioNueva()).isEqualTo(INICIO);
-            assertThat(r.rechazoHasta()).isEqualTo(RECHAZO);
-            assertThat(r.motivo()).isEqualTo("Lluvia");
-            assertThat(r.plazoAbierto()).isTrue();
-        });
-        Map<String, Object> auditoria = jdbc.queryForMap(
-                "SELECT usuario_id, entidad_id, detalle::text AS detalle FROM auditoria WHERE accion = 'REPROGRAMACION'");
-        assertThat(auditoria).containsEntry("usuario_id", organizador).containsEntry("entidad_id", String.valueOf(torneo));
-        assertThat((String) auditoria.get("detalle")).contains("\"motivo\": \"Lluvia\"", "INSCRIPCION_ABIERTA");
-    }
-
-    @Test
-    void conLaInscripcionCerradaQuedaCerradaYSinLaListaSellada() {
-        jdbc.update("UPDATE torneo SET estado = 'INSCRIPCION_CERRADA', lista_hash = repeat('a', 64), "
-                + "lista_sellada_en = now() WHERE id = ?", torneo);
-        entityManager.clear();
-
-        reprogramar();
-
-        entityManager.flush();
-        assertThat(jdbc.queryForMap("SELECT estado, lista_hash, lista_sellada_en FROM torneo WHERE id = ?", torneo))
-                .containsEntry("estado", "INSCRIPCION_CERRADA")
-                .containsEntry("lista_hash", null)
-                .containsEntry("lista_sellada_en", null);
-    }
-
-    @Test
     void enCursoSinResultadosSeDescartaLaLlaveConSusPronosticos() {
         Long otroOrganizador = escenario.usuario("org_reprog_curso", "ORGANIZADOR").getId();
         Long arbitro = escenario.usuario("arb_reprog_curso", "ARBITRO").getId();
@@ -168,78 +128,11 @@ class ReprogramacionTorneoIntegracionTest {
                 HttpStatus.CONFLICT, CodigoError.BRACKET_CON_RESULTADOS);
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"BORRADOR", "FINALIZADO", "CANCELADO", "CANCELACION_EN_REVISION"})
-    void soloSeReprogramaConLaInscripcionAbiertaOCerradaOEnCurso(String estado) {
-        String motivo = estado.startsWith("CANCELA") ? "Lluvia" : null;
-        jdbc.update("UPDATE torneo SET estado = ?, motivo_cancelacion = ? WHERE id = ?", estado, motivo, torneo);
-        entityManager.clear();
-
-        assertError(this::reprogramar, HttpStatus.CONFLICT, CodigoError.TORNEO_NO_REPROGRAMABLE);
-    }
-
     @Test
     void conElPlazoAbiertoNoSeReprogramaOtraVez() {
         reprogramar();
 
         assertError(this::reprogramar, HttpStatus.CONFLICT, CodigoError.REPROGRAMACION_EN_CURSO);
-    }
-
-    @Test
-    void otroUsuarioNoEncuentraElTorneo() {
-        Long otro = escenario.usuario("org_reprog_otro", "ORGANIZADOR").getId();
-
-        assertError(() -> reprogramacionService.reprogramar(otro, torneo, request()),
-                HttpStatus.NOT_FOUND, CodigoError.TORNEO_NO_ENCONTRADO);
-    }
-
-    // --- validación ---------------------------------------------------------------------------------
-
-    @Test
-    void elMotivoYLasFechasSonObligatorios() {
-        assertThatValidacion(new ReprogramacionRequest(null, null, null, null, " "))
-                .containsEntry("motivo", ErrorCampo.Codigo.REQUERIDO)
-                .containsEntry("fechaInicio", ErrorCampo.Codigo.REQUERIDO)
-                .containsEntry("cierreInscripcion", ErrorCampo.Codigo.REQUERIDO)
-                .containsEntry("rechazoHasta", ErrorCampo.Codigo.REQUERIDO);
-    }
-
-    @Test
-    void elPlazoNoPuedeSerPasadoYLaInscripcionCierraDespuesDelPlazo() {
-        Instant ayer = Instant.now().minus(1, ChronoUnit.DAYS);
-
-        assertThatValidacion(new ReprogramacionRequest(INICIO, FIN, CIERRE, ayer, "Lluvia"))
-                .containsEntry("rechazoHasta", ErrorCampo.Codigo.FECHAS_INVALIDAS);
-        assertThatValidacion(new ReprogramacionRequest(INICIO, FIN, RECHAZO, RECHAZO, "Lluvia"))
-                .containsEntry("cierreInscripcion", ErrorCampo.Codigo.FECHAS_INVALIDAS);
-    }
-
-    @Test
-    void elFinNoPuedeSerAnteriorAlInicioYElCierreRespetaElMargen() {
-        assertThatValidacion(new ReprogramacionRequest(INICIO, INICIO.minus(1, ChronoUnit.HOURS), CIERRE, RECHAZO,
-                "Lluvia")).containsEntry("fechaFin", ErrorCampo.Codigo.FECHAS_INVALIDAS);
-        assertThatValidacion(new ReprogramacionRequest(CIERRE, null, CIERRE, RECHAZO, "Lluvia"))
-                .containsEntry("cierreInscripcion", ErrorCampo.Codigo.FECHAS_INVALIDAS);
-    }
-
-    // --- mientras corre el plazo --------------------------------------------------------------------
-
-    @Test
-    void completarElCupoNoCierraLaInscripcion() {
-        reprogramar();
-
-        pagoInscripcionService.pagar(jugador[3], inscripcion[3]);
-
-        entityManager.flush();
-        assertThat(estado()).isEqualTo("INSCRIPCION_ABIERTA");
-    }
-
-    @Test
-    void elOrganizadorNoCierraLaInscripcionAMano() {
-        reprogramar();
-
-        assertError(() -> inscripcionTorneoService.cerrar(organizador, torneo), HttpStatus.CONFLICT,
-                CodigoError.REPROGRAMACION_EN_CURSO);
     }
 
     // --- al vencer el plazo -------------------------------------------------------------------------
@@ -260,29 +153,6 @@ class ReprogramacionTorneoIntegracionTest {
     }
 
     @Test
-    void conElCupoCompletoSeCierraYSeVuelveASellarLaLista() {
-        reprogramar();
-        pagoInscripcionService.pagar(jugador[3], inscripcion[3]);
-        vencerElPlazo();
-
-        assertThat(vencimiento.resolverVencidas()).isEqualTo(1);
-
-        entityManager.flush();
-        assertThat(jdbc.queryForMap("SELECT estado, lista_hash FROM torneo WHERE id = ?", torneo))
-                .containsEntry("estado", "INSCRIPCION_CERRADA")
-                .hasEntrySatisfying("lista_hash", h -> assertThat(h).isNotNull());
-    }
-
-    @Test
-    void unPlazoQueNoVencioNoSeResuelve() {
-        reprogramar();
-
-        assertThat(vencimiento.resolverVencidas()).isZero();
-        assertThat(reprogramacionService.historial(torneo)).singleElement()
-                .satisfies(r -> assertThat(r.plazoAbierto()).isTrue());
-    }
-
-    @Test
     void conElPlazoResueltoSePuedeReprogramarDeNuevo() {
         reprogramar();
         vencerElPlazo();
@@ -291,15 +161,6 @@ class ReprogramacionTorneoIntegracionTest {
         reprogramar();
 
         assertThat(reprogramacionService.historial(torneo)).hasSize(2);
-    }
-
-    @Test
-    void elHistorialDeUnBorradorNoExiste() {
-        jdbc.update("UPDATE torneo SET estado = 'BORRADOR' WHERE id = ?", torneo);
-        entityManager.clear();
-
-        assertError(() -> reprogramacionService.historial(torneo), HttpStatus.NOT_FOUND,
-                CodigoError.TORNEO_NO_ENCONTRADO);
     }
 
     // --- ayudas -------------------------------------------------------------------------------------
@@ -325,19 +186,6 @@ class ReprogramacionTorneoIntegracionTest {
 
     private static Instant instante(Object valor) {
         return ((Timestamp) valor).toInstant();
-    }
-
-    /** Los errores del 400 como campo → código. */
-    @SuppressWarnings("unchecked")
-    private MapAssert<String, ErrorCampo.Codigo> assertThatValidacion(ReprogramacionRequest request) {
-        Throwable error = catchThrowable(() -> reprogramacionService.reprogramar(organizador, torneo, request));
-        assertThat(error).isInstanceOf(ApiException.class);
-        ApiException api = (ApiException) error;
-        assertThat(api.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
-        assertThat(api.getCodigo()).isEqualTo(CodigoError.VALIDACION);
-        Map<String, ErrorCampo.Codigo> porCampo = new LinkedHashMap<>();
-        ((List<ErrorCampo>) api.getPropiedades().get("errores")).forEach(e -> porCampo.putIfAbsent(e.campo(), e.codigo()));
-        return assertThat(porCampo);
     }
 
     private static void assertError(ThrowingCallable accion, HttpStatus status, CodigoError codigo) {

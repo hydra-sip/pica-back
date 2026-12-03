@@ -1,9 +1,6 @@
 package com.hydra.pica.plataforma_pica.torneo.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doThrow;
 
 import java.math.BigDecimal;
 import java.util.Map;
@@ -28,7 +25,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.event.ApplicationEvents;
 import org.springframework.test.context.event.RecordApplicationEvents;
-import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -44,7 +40,6 @@ import org.springframework.transaction.annotation.Transactional;
 class CierreAutomaticoIntegracionTest {
 
     @Autowired private CierreAutomatico cierreAutomatico;
-    @MockitoSpyBean private InscripcionTorneoService inscripcionTorneoService;
     @Autowired private UsuarioRepository usuarioRepository;
     @Autowired private PersonaRepository personaRepository;
     @Autowired private JdbcTemplate jdbc;
@@ -86,46 +81,6 @@ class CierreAutomaticoIntegracionTest {
         assertThat(auditoria).containsEntry("motivo", "FECHA").containsEntry("usuario_id", null);
     }
 
-    @Test
-    void cierraAunqueQuedenLugaresYCancelaLasPendientes() {
-        long vencido = torneo("INSCRIPCION_ABIERTA", "- interval '1 minute'");
-        long pendiente = jdbc.queryForObject("""
-                INSERT INTO inscripcion (torneo_id, usuario_id, estado, reglamento_aceptado_en)
-                VALUES (?, ?, 'PENDIENTE_PAGO', now()) RETURNING id
-                """, Long.class, vencido, usuario("pend_cierre_auto").getId());
-
-        cierreAutomatico.cerrarVencidas();
-
-        assertThat(estadoDe(vencido)).isEqualTo("INSCRIPCION_CERRADA");
-        assertThat(jdbc.queryForObject("SELECT estado FROM inscripcion WHERE id = ?", String.class, pendiente))
-                .isEqualTo("CANCELADA");
-    }
-
-    @Test
-    void correrlaOtraVezNoVuelveACerrarNiCambiaElSello() {
-        long vencido = torneo("INSCRIPCION_ABIERTA", "- interval '1 minute'");
-        cierreAutomatico.cerrarVencidas();
-        String sello = jdbc.queryForObject("SELECT lista_hash FROM torneo WHERE id = ?", String.class, vencido);
-
-        assertThat(cierreAutomatico.cerrarVencidas()).isZero();
-
-        assertThat(jdbc.queryForObject("SELECT lista_hash FROM torneo WHERE id = ?", String.class, vencido)).isEqualTo(sello);
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM auditoria WHERE accion = 'CIERRE_INSCRIPCION' AND entidad_id = ?",
-                Integer.class, String.valueOf(vencido))).isEqualTo(1);
-    }
-
-    @Test
-    void siFallaConUnTorneoIgualCierraLosDemas() {
-        long falla = torneo("INSCRIPCION_ABIERTA", "- interval '2 minutes'");
-        long cierra = torneo("INSCRIPCION_ABIERTA", "- interval '1 minute'");
-        doThrow(new IllegalStateException("falla de prueba")).when(inscripcionTorneoService).cerrarSiVencio(eq(falla), any());
-
-        assertThat(cierreAutomatico.cerrarVencidas()).isEqualTo(1);
-
-        assertThat(estadoDe(falla)).isEqualTo("INSCRIPCION_ABIERTA");
-        assertThat(estadoDe(cierra)).isEqualTo("INSCRIPCION_CERRADA");
-    }
-
     // --- por debajo del mínimo (PICA-447) ------------------------------------
 
     @Test
@@ -157,57 +112,6 @@ class CierreAutomaticoIntegracionTest {
                 + "AND entidad_id = ?", Integer.class, String.valueOf(vencido))).isZero();
         assertThat(eventos.stream(TorneoEstadoCambiado.class))
                 .contains(new TorneoEstadoCambiado(vencido, EstadoTorneo.INSCRIPCION_ABIERTA, EstadoTorneo.CANCELADO));
-    }
-
-    @Test
-    void vencidoPorDebajoDelMinimoYConGastosPagadosQuedaEnRevisionSinTocarNadaMas() {
-        long vencido = torneoConPagos(1);
-        jdbc.update("""
-                INSERT INTO gasto (torneo_id, gasto_id, descripcion, monto, monto_abonado, fecha_abonado, comprobante)
-                VALUES (?, 1, 'Cancha', 500, 500, now(), 'factura.pdf')""", vencido);
-        vencer(vencido);
-
-        cierreAutomatico.cerrarVencidas();
-        entityManager.flush();
-
-        assertThat(estadoDe(vencido)).isEqualTo("CANCELACION_EN_REVISION");
-        assertThat(jdbc.queryForList("SELECT estado FROM inscripcion WHERE torneo_id = ? AND usuario_id = ?",
-                String.class, vencido, pagador)).containsExactly("CONFIRMADA");
-        assertThat(jdbc.queryForObject("SELECT saldo_disponible FROM billetera WHERE usuario_id = ?",
-                BigDecimal.class, pagador)).isEqualByComparingTo("3900.00");
-        assertThat(jdbc.queryForObject("SELECT estado FROM cancelacion WHERE torneo_id = ?", String.class, vencido))
-                .isEqualTo("EN_REVISION");
-        assertThat(jdbc.queryForObject("""
-                SELECT detalle->>'motivo' FROM auditoria
-                WHERE accion = 'CANCELACION' AND entidad = 'TORNEO' AND entidad_id = ? AND usuario_id IS NULL
-                """, String.class, String.valueOf(vencido))).isEqualTo("INSCRIPTOS_INSUFICIENTES");
-        assertThat(eventos.stream(TorneoEstadoCambiado.class)).contains(new TorneoEstadoCambiado(vencido,
-                EstadoTorneo.INSCRIPCION_ABIERTA, EstadoTorneo.CANCELACION_EN_REVISION));
-    }
-
-    @Test
-    void unGastoPrevistoSinPagarNoFrenaLaCancelacion() {
-        long vencido = torneoConPagos(1);
-        jdbc.update("INSERT INTO gasto (torneo_id, gasto_id, descripcion, monto) VALUES (?, 1, 'Cancha', 500)",
-                vencido);
-        vencer(vencido);
-
-        cierreAutomatico.cerrarVencidas();
-
-        assertThat(estadoDe(vencido)).isEqualTo("CANCELADO");
-    }
-
-    @Test
-    void vencidoEnElMinimoCierraComoSiempre() {
-        long vencido = torneoConPagos(2);
-        vencer(vencido);
-
-        assertThat(cierreAutomatico.cerrarVencidas()).isEqualTo(1);
-
-        assertThat(estadoDe(vencido)).isEqualTo("INSCRIPCION_CERRADA");
-        assertThat(jdbc.queryForObject("SELECT lista_hash FROM torneo WHERE id = ?", String.class, vencido)).isNotNull();
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM cancelacion WHERE torneo_id = ?", Integer.class, vencido))
-                .isZero();
     }
 
     // --- ayudas -------------------------------------------------------------

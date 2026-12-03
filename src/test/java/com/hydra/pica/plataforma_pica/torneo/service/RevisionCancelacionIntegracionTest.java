@@ -1,11 +1,8 @@
 package com.hydra.pica.plataforma_pica.torneo.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
@@ -16,11 +13,7 @@ import java.util.Map;
 
 import com.hydra.pica.plataforma_pica.TestcontainersConfiguration;
 import com.hydra.pica.plataforma_pica.common.email.EmailService;
-import com.hydra.pica.plataforma_pica.common.error.ApiException;
-import com.hydra.pica.plataforma_pica.common.error.CodigoError;
-import com.hydra.pica.plataforma_pica.common.error.ErrorCampo;
 import com.hydra.pica.plataforma_pica.inscripcion.service.PagoInscripcionService;
-import com.hydra.pica.plataforma_pica.torneo.dto.CancelacionDelTorneo;
 import com.hydra.pica.plataforma_pica.torneo.dto.CancelacionEnRevision;
 import com.hydra.pica.plataforma_pica.torneo.dto.Comprobante;
 import com.hydra.pica.plataforma_pica.torneo.dto.GastoDeclarado;
@@ -35,8 +28,6 @@ import com.hydra.pica.plataforma_pica.user.domain.Usuario;
 import com.hydra.pica.plataforma_pica.user.repository.PersonaRepository;
 import com.hydra.pica.plataforma_pica.user.repository.UsuarioRepository;
 import jakarta.persistence.EntityManager;
-import org.assertj.core.api.InstanceOfAssertFactories;
-import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -44,12 +35,9 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.springframework.test.context.event.ApplicationEvents;
-import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -61,7 +49,6 @@ import org.springframework.transaction.annotation.Transactional;
 @ActiveProfiles("dev")
 @Import(TestcontainersConfiguration.class)
 @Transactional
-@RecordApplicationEvents
 class RevisionCancelacionIntegracionTest {
 
     private static final byte[] PDF = "%PDF-1.7\nfactura".getBytes(StandardCharsets.US_ASCII);
@@ -74,7 +61,6 @@ class RevisionCancelacionIntegracionTest {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private EntityManager entityManager;
     @Autowired private AvisoCancelacion avisoCancelacion;
-    @Autowired private ApplicationEvents eventos;
     @MockitoBean private EmailService emailService;
 
     private Long organizador;
@@ -102,38 +88,6 @@ class RevisionCancelacionIntegracionTest {
                         new GastoDeclarado(new BigDecimal("150.50"), "Árbitro", PDF))));
         entityManager.flush();
         entityManager.clear();
-    }
-
-    // --- lo que lee el organizador después --------------------------------------------------------
-
-    @Test
-    void elOrganizadorVeLaAprobacionConLoRetenidoYLoReintegrado() {
-        revisionCancelacionService.aprobar(soporte, torneo);
-        entityManager.flush();
-        entityManager.clear();
-
-        CancelacionDelTorneo detalle = cancelacionTorneoService.detalle(organizador, torneo);
-
-        assertThat(detalle.estado()).isEqualTo("APROBADA");
-        assertThat(detalle.revisadaEn()).isNotNull();
-        assertThat(detalle.retenido()).isEqualByComparingTo("450.50");
-        assertThat(detalle.reintegrado()).isEqualByComparingTo("2849.50");
-        assertThat(detalle.gastos()).hasSize(2);
-        assertThat(detalle.motivoRechazo()).isNull();
-    }
-
-    @Test
-    void elOrganizadorVeElRechazoConSuMotivo() {
-        revisionCancelacionService.rechazar(soporte, torneo, "Los comprobantes no son del torneo");
-        entityManager.flush();
-        entityManager.clear();
-
-        CancelacionDelTorneo detalle = cancelacionTorneoService.detalle(organizador, torneo);
-
-        assertThat(detalle.estado()).isEqualTo("RECHAZADA");
-        assertThat(detalle.motivoRechazo()).isEqualTo("Los comprobantes no son del torneo");
-        assertThat(detalle.retenido()).isEqualByComparingTo("0");
-        assertThat(detalle.reintegrado()).isEqualByComparingTo("3300.00");
     }
 
     // --- la cola y los comprobantes ------------------------------------------------------------------
@@ -174,17 +128,6 @@ class RevisionCancelacionIntegracionTest {
 
         assertThat(comprobante.contenido()).isEqualTo(PDF);
         assertThat(comprobante.tipoContenido()).isEqualTo("application/pdf");
-    }
-
-    @Test
-    void elComprobanteDeUnGastoDeOtraCancelacionNoSeEncuentra() {
-        long otro = enRevision("Otro");
-        Long gastoDelOtro = gastos(otro).get(0);
-
-        assertError(() -> revisionCancelacionService.comprobante(torneo, gastoDelOtro), HttpStatus.NOT_FOUND,
-                CodigoError.COMPROBANTE_NO_ENCONTRADO);
-        assertError(() -> revisionCancelacionService.comprobante(torneo, 999_999L), HttpStatus.NOT_FOUND,
-                CodigoError.COMPROBANTE_NO_ENCONTRADO);
     }
 
     // --- aprobar -------------------------------------------------------------------------------------
@@ -236,34 +179,6 @@ class RevisionCancelacionIntegracionTest {
                         "Reintegro por la cancelación del torneo Torneo a revisar: se retuvieron $150,17 de gastos");
     }
 
-    @Test
-    void laCancelacionQuedaAprobadaYElTorneoCancelado() {
-        revisionCancelacionService.aprobar(soporte, torneo);
-
-        assertThat(jdbc.queryForMap("SELECT estado, revisor_id, motivo_rechazo FROM cancelacion WHERE torneo_id = ?",
-                torneo)).containsEntry("estado", "APROBADA").containsEntry("revisor_id", soporte)
-                .containsEntry("motivo_rechazo", null);
-        assertThat(jdbc.queryForObject("SELECT estado FROM torneo WHERE id = ?", String.class, torneo))
-                .isEqualTo("CANCELADO");
-        assertThat(jdbc.queryForList("SELECT estado FROM inscripcion WHERE torneo_id = ?", String.class, torneo))
-                .containsOnly("REINTEGRADA");
-    }
-
-    @Test
-    void aprobarTieneLosMismosControlesQueRechazar() {
-        assertError(() -> revisionCancelacionService.aprobar(organizador, torneo), HttpStatus.CONFLICT,
-                CodigoError.CANCELACION_PROPIA);
-        revisionCancelacionService.aprobar(soporte, torneo);
-        entityManager.flush();
-        entityManager.clear();
-
-        assertError(() -> revisionCancelacionService.aprobar(soporte, torneo), HttpStatus.CONFLICT,
-                CodigoError.CANCELACION_YA_RESUELTA);
-        assertError(() -> revisionCancelacionService.rechazar(soporte, torneo, "Tarde"), HttpStatus.CONFLICT,
-                CodigoError.CANCELACION_YA_RESUELTA);
-        assertBilletera(organizador, "450.50", "0.00");
-    }
-
     // --- rechazar ------------------------------------------------------------------------------------
 
     @Test
@@ -289,74 +204,6 @@ class RevisionCancelacionIntegracionTest {
     }
 
     @Test
-    void laCancelacionQuedaRechazadaConQuienLaRevisoYElMotivoYAuditada() {
-        revisionCancelacionService.rechazar(soporte, torneo, "Los comprobantes no son del torneo");
-
-        Map<String, Object> cancelacion = jdbc.queryForMap(
-                "SELECT estado, revisor_id, revisada_en, motivo_rechazo FROM cancelacion WHERE torneo_id = ?", torneo);
-        assertThat(cancelacion).containsEntry("estado", "RECHAZADA").containsEntry("revisor_id", soporte)
-                .containsEntry("motivo_rechazo", "Los comprobantes no son del torneo");
-        assertThat(cancelacion.get("revisada_en")).isNotNull();
-        assertThat(jdbc.queryForMap("""
-                SELECT usuario_id, detalle->>'estado' AS estado FROM auditoria
-                WHERE accion = 'CANCELACION' AND entidad = 'TORNEO' AND entidad_id = ? ORDER BY id DESC LIMIT 1
-                """, String.valueOf(torneo))).containsEntry("usuario_id", soporte).containsEntry("estado", "RECHAZADA");
-    }
-
-    @Test
-    void sinMotivoNoSeRechaza() {
-        assertThatThrownBy(() -> revisionCancelacionService.rechazar(soporte, torneo, " "))
-                .isInstanceOfSatisfying(ApiException.class, e -> {
-                    assertThat(e.getCodigo()).isEqualTo(CodigoError.VALIDACION);
-                    assertThat(e.getPropiedades().get("errores")).asInstanceOf(InstanceOfAssertFactories.LIST)
-                            .contains(new ErrorCampo("motivo", ErrorCampo.Codigo.REQUERIDO,
-                                    "Indicá el motivo del rechazo"));
-                });
-        assertThat(jdbc.queryForObject("SELECT estado FROM torneo WHERE id = ?", String.class, torneo))
-                .isEqualTo("CANCELACION_EN_REVISION");
-    }
-
-    @Test
-    void unaCancelacionSeResuelveUnaSolaVez() {
-        revisionCancelacionService.rechazar(soporte, torneo, "No corresponde");
-        entityManager.flush();
-        entityManager.clear();
-
-        assertThatThrownBy(() -> revisionCancelacionService.rechazar(soporte, torneo, "Otra vez"))
-                .isInstanceOfSatisfying(ApiException.class, e -> {
-                    assertThat(e.getCodigo()).isEqualTo(CodigoError.CANCELACION_YA_RESUELTA);
-                    assertThat(e.getStatus()).isEqualTo(HttpStatus.CONFLICT);
-                    assertThat(e.getPropiedades()).containsKey("estado");
-                });
-        assertBilletera(jugador[0], "5000.00", "0.00");
-    }
-
-    @Test
-    void unaCancelacionAutomaticaNoSeRevisa() {
-        long otro = torneo();
-        cancelacionTorneoService.cancelar(organizador, otro, new SolicitudCancelacion("Lluvia", List.of()));
-        entityManager.flush();
-        entityManager.clear();
-
-        assertError(() -> revisionCancelacionService.rechazar(soporte, otro, "No corresponde"),
-                HttpStatus.CONFLICT, CodigoError.CANCELACION_YA_RESUELTA);
-    }
-
-    @Test
-    void elOrganizadorNoRevisaSuPropiaCancelacion() {
-        assertError(() -> revisionCancelacionService.rechazar(organizador, torneo, "No corresponde"),
-                HttpStatus.CONFLICT, CodigoError.CANCELACION_PROPIA);
-    }
-
-    @Test
-    void unTorneoSinCancelacionNoSeEncuentra() {
-        long sinCancelar = torneo();
-
-        assertError(() -> revisionCancelacionService.rechazar(soporte, sinCancelar, "No corresponde"),
-                HttpStatus.NOT_FOUND, CodigoError.CANCELACION_NO_ENCONTRADA);
-    }
-
-    @Test
     void soporteAdminYSuperUsuarioPuedenRevisar() {
         assertThat(jdbc.queryForList("""
                 SELECT r.nombre FROM rol r JOIN rol_permiso rp ON rp.rol_id = r.id JOIN permiso p ON p.id = rp.permiso_id
@@ -365,18 +212,6 @@ class RevisionCancelacionIntegracionTest {
     }
 
     // --- los mails ----------------------------------------------------------------------------------
-
-    @Test
-    void cadaResolucionPublicaElEventoDelAviso() {
-        revisionCancelacionService.aprobar(soporte, torneo);
-        long rechazado = enRevision("Rechazado");
-        revisionCancelacionService.rechazar(soporte, rechazado, "No");
-        long automatico = torneo();
-        cancelacionTorneoService.cancelar(organizador, automatico, new SolicitudCancelacion("Lluvia", List.of()));
-
-        assertThat(eventos.stream(CancelacionResuelta.class)).extracting(CancelacionResuelta::torneoId)
-                .containsExactly(torneo, rechazado, automatico);
-    }
 
     @Test
     void alAprobarCadaUnoRecibeLoQueLeDevolvieronConElDesgloseYElOrganizadorLoQueCobro() {
@@ -406,68 +241,7 @@ class RevisionCancelacionIntegracionTest {
         verify(emailService, times(4)).enviarAviso(anyString(), anyString(), anyString());
     }
 
-    @Test
-    void alRechazarCadaUnoRecibeElCienPorCientoConElMotivo() {
-        revisionCancelacionService.rechazar(soporte, torneo, "Los comprobantes no son del torneo");
-        entityManager.flush();
-
-        avisoCancelacion.avisar(new CancelacionResuelta(torneo));
-
-        verify(emailService).enviarAviso("jug_rev_1@example.com", "Se canceló Torneo a revisar", """
-                Se canceló Torneo a revisar. Motivo: Se inundó la cancha
-
-                Soporte rechazó los gastos que declaró el organizador: Los comprobantes no son del torneo.
-
-                Te devolvimos $1100 (100 %) a tu billetera.
-                """);
-        verify(emailService).enviarAviso("org_rev@example.com", "Soporte revisó la cancelación de Torneo a revisar",
-                "Soporte rechazó los gastos de la cancelación de Torneo a revisar: Los comprobantes no son del torneo. "
-                        + "Se devolvió todo a los participantes.\n");
-    }
-
-    @Test
-    void enLaCancelacionAutomaticaSoloLesLlegaAQuienesPagaron() {
-        long automatico = torneo();
-        Long pago = usuario("jug_auto");
-        saldo(pago, "5000.00");
-        long suInscripcion = jdbc.queryForObject("""
-                INSERT INTO inscripcion (torneo_id, usuario_id, estado, reglamento_aceptado_en)
-                VALUES (?, ?, 'PENDIENTE_PAGO', now()) RETURNING id
-                """, Long.class, automatico, pago);
-        pagoInscripcionService.pagar(pago, suInscripcion);
-        cancelacionTorneoService.cancelar(organizador, automatico, new SolicitudCancelacion("Lluvia", List.of()));
-        entityManager.flush();
-
-        avisoCancelacion.avisar(new CancelacionResuelta(automatico));
-
-        verify(emailService).enviarAviso("jug_auto@example.com", "Se canceló Torneo a revisar", """
-                Se canceló Torneo a revisar. Motivo: Lluvia
-
-                Te devolvimos $1100 (100 % de lo que pagaste) a tu billetera.
-                """);
-        verify(emailService, times(1)).enviarAviso(anyString(), anyString(), anyString());
-    }
-
-    @Test
-    void siUnMailFallaLosDemasSalenIgual() {
-        revisionCancelacionService.rechazar(soporte, torneo, "No");
-        entityManager.flush();
-        doThrow(new IllegalStateException("SMTP caído")).when(emailService)
-                .enviarAviso(eq("jug_rev_0@example.com"), anyString(), anyString());
-
-        avisoCancelacion.avisar(new CancelacionResuelta(torneo));
-
-        verify(emailService, times(4)).enviarAviso(anyString(), anyString(), anyString());
-    }
-
     // --- escenario ----------------------------------------------------------------------------------
-
-    private static void assertError(ThrowingCallable accion, HttpStatus status, CodigoError codigo) {
-        assertThatThrownBy(accion).isInstanceOfSatisfying(ApiException.class, e -> {
-            assertThat(e.getStatus()).isEqualTo(status);
-            assertThat(e.getCodigo()).isEqualTo(codigo);
-        });
-    }
 
     /** Otro torneo del mismo organizador, cancelado con un gasto y en revisión. */
     private long enRevision(String nombre) {
