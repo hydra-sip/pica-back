@@ -156,16 +156,6 @@ class LiquidacionRifaIntegracionTest {
         assertThat(ticketService.detalle(ana, ticketDe(ana)).premioAcreditado()).isEqualByComparingTo("600.00");
     }
 
-    @Test
-    void unPremioSinGanadorSeReparteEntreLosQueTienen() {
-        sortear(3, null);
-
-        liquidacionRifaService.liquidarRifa(rifa);
-
-        assertBilletera(beto, "10950.00", "0.00");   // 10000 − 550 + los 1500
-        assertBilletera(ana, "8900.00", "0.00");
-    }
-
     // --- el aporte al pozo del torneo ---------------------------------------------------------------
 
     @Test

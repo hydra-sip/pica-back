@@ -255,6 +255,47 @@ class ReclamoRifaServiceTest {
                 .isInstanceOf(NoEncontradoException.class);
     }
 
+
+    // --- el plazo y la ventana de reclamo (HU-506) ---------------------------------------------------
+
+    @Test
+    void elPlazoCuentaDesdeQueSeObtuvoLaSemillaYSinEllaDesdeElSorteo() {
+        Instant semilla = Instant.parse("2026-12-01T12:00:00Z");
+        rifa.setSemillaObtenidaEn(semilla);
+        rifa.setSorteadaEn(semilla.minus(2, ChronoUnit.HOURS));
+
+        assertThat(ReclamoRifaService.plazoReclamo(rifa)).isEqualTo(Instant.parse("2026-12-03T12:00:00Z"));
+        rifa.setSemillaObtenidaEn(null);
+        assertThat(ReclamoRifaService.plazoReclamo(rifa)).isEqualTo(Instant.parse("2026-12-03T10:00:00Z"));
+        rifa.setSorteadaEn(null);
+        assertThat(ReclamoRifaService.plazoReclamo(rifa)).isNull();
+    }
+
+    @Test
+    void laVentanaDeReclamoQuedaAbiertaLas48HorasDespuesDelSorteo() {
+        Instant semilla = Instant.parse("2026-12-01T12:00:00Z");
+        rifa.setSemillaObtenidaEn(semilla);
+
+        assertThat(ReclamoRifaService.ventanaAbierta(rifa, semilla.plus(47, ChronoUnit.HOURS))).isTrue();
+        assertThat(ReclamoRifaService.ventanaAbierta(rifa, semilla.plus(48, ChronoUnit.HOURS))).isTrue();
+        assertThat(ReclamoRifaService.ventanaAbierta(rifa, semilla.plus(48, ChronoUnit.HOURS).plusSeconds(1)))
+                .isFalse();
+    }
+
+    @Test
+    void conUnReclamoAbiertoLaVentanaSigueAbiertaParaOtros() {
+        rifa.setEstado(EstadoRifa.EN_REVISION);
+
+        assertThat(ReclamoRifaService.ventanaAbierta(rifa, rifa.getSemillaObtenidaEn().plusSeconds(60))).isTrue();
+    }
+
+    @Test
+    void unaRifaQueNoAdmiteReclamosNoTieneVentana() {
+        rifa.setEstado(EstadoRifa.LIQUIDADA);
+
+        assertThat(ReclamoRifaService.ventanaAbierta(rifa, rifa.getSemillaObtenidaEn().plusSeconds(60))).isFalse();
+    }
+
     private ReclamoRifa reclamo(Long id, Usuario usuario) {
         ReclamoRifa reclamo = new ReclamoRifa();
         ReflectionTestUtils.setField(reclamo, "id", id);

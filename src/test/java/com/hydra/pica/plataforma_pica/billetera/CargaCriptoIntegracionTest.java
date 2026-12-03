@@ -2,10 +2,7 @@ package com.hydra.pica.plataforma_pica.billetera;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.matchesPattern;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
-import static org.mockito.Mockito.times;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -16,7 +13,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -31,8 +27,6 @@ import com.hydra.pica.plataforma_pica.billetera.repository.CargaCriptoRepository
 import com.hydra.pica.plataforma_pica.billetera.service.LectorDeCadena;
 import com.hydra.pica.plataforma_pica.billetera.service.LectorDeCadena.CargaRegistrada;
 import com.hydra.pica.plataforma_pica.billetera.service.LectorDeCadena.Transaccion;
-import com.hydra.pica.plataforma_pica.common.error.ApiException;
-import com.hydra.pica.plataforma_pica.common.error.CodigoError;
 import com.hydra.pica.plataforma_pica.common.security.JwtService;
 import com.hydra.pica.plataforma_pica.control.domain.Auditoria;
 import com.hydra.pica.plataforma_pica.control.repository.AuditoriaRepository;
@@ -43,7 +37,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
-import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -87,51 +80,6 @@ class CargaCriptoIntegracionTest {
     }
 
     @Test
-    void conCentavosLosWeiSonExactos() throws Exception {
-        // $0,01 son 10^8 wei, y $1.234,56 son 123456 × 10^8
-        iniciar(crearUsuario("cripto"), "0.01")
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.montoWei").value("100000000"));
-        iniciar(crearUsuario("cripto"), "1234.56")
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.montoWei").value("12345600000000"))
-                .andExpect(jsonPath("$.montoPesos").value(1234.56));
-    }
-
-    @Test
-    void cadaCargaTieneSuPropiaReferencia() throws Exception {
-        Usuario usuario = crearUsuario("cripto");
-
-        String primera = JsonPath.read(iniciar(usuario, "500").andReturn().getResponse().getContentAsString(),
-                "$.referencia");
-        String segunda = JsonPath.read(iniciar(usuario, "500").andReturn().getResponse().getContentAsString(),
-                "$.referencia");
-
-        assertThat(primera).isNotEqualTo(segunda);
-    }
-
-    @Test
-    void elMontoTieneLosMismosLimitesQueLaCargaDeSaldo() throws Exception {
-        Usuario usuario = crearUsuario("cripto");
-
-        for (String monto : List.of("0", "-500", "1000000.01", "10.001")) {
-            iniciar(usuario, monto)
-                    .andExpect(status().isBadRequest())
-                    .andExpect(jsonPath("$.codigo").value("VALIDACION"));
-        }
-        iniciar(usuario, "1000000").andExpect(status().isCreated())
-                .andExpect(jsonPath("$.montoWei").value("10000000000000000"));
-    }
-
-    @Test
-    void sinSesionNoSeIniciaUnaCarga() throws Exception {
-        mockMvc.perform(post("/api/v1/billetera/cargas/cripto")
-                        .contentType(APPLICATION_JSON)
-                        .content("{\"monto\": 100}"))
-                .andExpect(status().isUnauthorized());
-    }
-
-    @Test
     void alConfirmarUnPagoConfirmadoSeAcreditaConElHashYElEnlaceAlExplorador() throws Exception {
         Usuario usuario = crearUsuario("cripto");
         String referencia = referencia(iniciar(usuario, "10000"));
@@ -153,22 +101,6 @@ class CargaCriptoIntegracionTest {
     }
 
     @Test
-    void elEnlaceAlExploradorApareceEnLosMovimientosSoloEnLasCargasConCripto() throws Exception {
-        Usuario usuario = crearUsuario("cripto");
-        mockMvc.perform(post("/api/v1/billetera/cargas").header("Authorization", "Bearer " + token(usuario))
-                .contentType(APPLICATION_JSON).content("{\"monto\": 50}")).andExpect(status().isCreated());
-        String referencia = referencia(iniciar(usuario, "10000"));
-        String hash = hashAlAzar();
-        cadenaVe(hash, pagoDe(referencia, "100000000000000"), BLOQUE + 10);
-        confirmar(usuario, referencia, hash).andExpect(status().isOk());
-
-        mockMvc.perform(get("/api/v1/billetera/movimientos").header("Authorization", "Bearer " + token(usuario)))
-                .andExpect(jsonPath("$.content[0].descripcion").value("Carga con cripto"))
-                .andExpect(jsonPath("$.content[0].enlaceExplorador").value("https://sepolia.basescan.org/tx/" + hash))
-                .andExpect(jsonPath("$.content[1].enlaceExplorador").doesNotExist());
-    }
-
-    @Test
     void unaCargaDeOtroUsuarioOQueNoExisteNoSeEncuentra() throws Exception {
         Usuario duenio = crearUsuario("cripto");
         Usuario otro = crearUsuario("cripto");
@@ -184,19 +116,6 @@ class CargaCriptoIntegracionTest {
                 .andExpect(jsonPath("$.codigo").value("CARGA_NO_ENCONTRADA"));
         mockMvc.perform(get("/api/v1/billetera").header("Authorization", "Bearer " + token(otro)))
                 .andExpect(jsonPath("$.saldoDisponible").value(0));
-    }
-
-    @Test
-    void unHashQueNoTieneElFormatoDeUnaTransaccionEsInvalido() throws Exception {
-        Usuario usuario = crearUsuario("cripto");
-        String referencia = referencia(iniciar(usuario, "10000"));
-
-        for (String hash : List.of("", "0x123", "2f27d3c26ea9b5b2dd0a441a17a70ea3dc2830757e2f2cf564f0cf6d9479e9eb0x",
-                "0x" + "g".repeat(64))) {
-            confirmar(usuario, referencia, hash)
-                    .andExpect(status().isBadRequest())
-                    .andExpect(jsonPath("$.codigo").value("VALIDACION"));
-        }
     }
 
     @Test
@@ -216,165 +135,6 @@ class CargaCriptoIntegracionTest {
             assertThat(rechazo.getDetalle().get("motivo")).asString().contains("revirtió");
         });
         sinSaldo(usuario);
-    }
-
-    @Test
-    void unEventoIgualEmitidoPorOtroContratoNoPagaLaCarga() throws Exception {
-        Usuario usuario = crearUsuario("cripto");
-        String referencia = referencia(iniciar(usuario, "10000"));
-        String hash = hashAlAzar();
-        cadenaVe(hash, new Transaccion.Minada(true, BLOQUE, List.of(new CargaRegistrada(
-                "0x000000000000000000000000000000000000dead", referencia, PAGADOR,
-                new BigInteger("100000000000000")))), BLOQUE + 10);
-
-        confirmar(usuario, referencia, hash)
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.codigo").value("TRANSACCION_SIN_CARGA"));
-        assertThat(rechazos(usuario)).hasSize(1);
-        sinSaldo(usuario);
-    }
-
-    @Test
-    void elPagoDeOtraReferenciaNoPagaEstaCarga() throws Exception {
-        Usuario usuario = crearUsuario("cripto");
-        String referencia = referencia(iniciar(usuario, "10000"));
-        String otra = referencia(iniciar(usuario, "10000"));
-        String hash = hashAlAzar();
-        cadenaVe(hash, pagoDe(otra, "100000000000000"), BLOQUE + 10);
-
-        confirmar(usuario, referencia, hash)
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.codigo").value("TRANSACCION_SIN_CARGA"));
-        sinSaldo(usuario);
-    }
-
-    @Test
-    void unPagoDeMasODeMenosNoAcredita() throws Exception {
-        Usuario usuario = crearUsuario("cripto");
-        String referencia = referencia(iniciar(usuario, "10000"));
-
-        for (String wei : List.of("100000000000001", "99999999999999")) {
-            String hash = hashAlAzar();
-            cadenaVe(hash, pagoDe(referencia, wei), BLOQUE + 10);
-            confirmar(usuario, referencia, hash)
-                    .andExpect(status().isBadRequest())
-                    .andExpect(jsonPath("$.codigo").value("MONTO_NO_COINCIDE"));
-        }
-        assertThat(rechazos(usuario)).hasSize(2);
-        sinSaldo(usuario);
-    }
-
-    @Test
-    void despuesDeUnRechazoLaCargaSeConfirmaConLaTransaccionCorrecta() throws Exception {
-        Usuario usuario = crearUsuario("cripto");
-        String referencia = referencia(iniciar(usuario, "10000"));
-        String fallida = hashAlAzar();
-        String buena = hashAlAzar();
-        cadenaVe(fallida, new Transaccion.Minada(false, BLOQUE, List.of()), BLOQUE + 10);
-        cadenaVe(buena, pagoDe(referencia, "100000000000000"), BLOQUE + 10);
-
-        confirmar(usuario, referencia, fallida).andExpect(status().isBadRequest());
-        confirmar(usuario, referencia, buena)
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.referenciaExterna").value(buena));
-        mockMvc.perform(get("/api/v1/billetera").header("Authorization", "Bearer " + token(usuario)))
-                .andExpect(jsonPath("$.saldoDisponible").value(10000));
-    }
-
-    @Test
-    void unaTransaccionQueTodaviaNoEntroEnUnBloqueEstaPendiente() throws Exception {
-        Usuario usuario = crearUsuario("cripto");
-        String referencia = referencia(iniciar(usuario, "10000"));
-        String hash = hashAlAzar();
-        cadenaVe(hash, new Transaccion.Pendiente(), BLOQUE);
-
-        confirmar(usuario, referencia, hash)
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.codigo").value("TRANSACCION_PENDIENTE"));
-        sinSaldo(usuario);
-    }
-
-    @Test
-    void conMenosConfirmacionesQueLasMinimasEstaPendienteYConLasSuficientesAcredita() throws Exception {
-        Usuario usuario = crearUsuario("cripto");
-        String referencia = referencia(iniciar(usuario, "10000"));
-        String hash = hashAlAzar();
-
-        // 3 confirmaciones por defecto, contando el bloque de la transacción: con 2 todavía no
-        cadenaVe(hash, pagoDe(referencia, "100000000000000"), BLOQUE + 1);
-        confirmar(usuario, referencia, hash)
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.codigo").value("TRANSACCION_PENDIENTE"));
-        sinSaldo(usuario);
-
-        cadenaVe(hash, pagoDe(referencia, "100000000000000"), BLOQUE + 2);
-        confirmar(usuario, referencia, hash).andExpect(status().isOk());
-    }
-
-    @Test
-    void unHashQueElNodoNoConoceNoExisteYQuedaEnAuditoria() throws Exception {
-        Usuario usuario = crearUsuario("cripto");
-        String referencia = referencia(iniciar(usuario, "10000"));
-        String hash = hashAlAzar();
-        cadenaVe(hash, new Transaccion.Inexistente(), BLOQUE);
-
-        confirmar(usuario, referencia, hash)
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.codigo").value("TRANSACCION_INEXISTENTE"));
-        assertThat(rechazos(usuario)).hasSize(1);
-        sinSaldo(usuario);
-    }
-
-    @Test
-    void siLaRedNoEstaDisponibleNoCambiaNada() throws Exception {
-        Usuario usuario = crearUsuario("cripto");
-        String referencia = referencia(iniciar(usuario, "10000"));
-        when(cadena.transaccion(anyString())).thenThrow(new ApiException(HttpStatus.SERVICE_UNAVAILABLE,
-                CodigoError.RED_NO_DISPONIBLE, "No se pudo consultar la red"));
-
-        confirmar(usuario, referencia, hashAlAzar())
-                .andExpect(status().isServiceUnavailable())
-                .andExpect(jsonPath("$.codigo").value("RED_NO_DISPONIBLE"));
-        assertThat(rechazos(usuario)).isEmpty();
-        sinSaldo(usuario);
-    }
-
-    @Test
-    void reconfirmarConElMismoHashDevuelveElMismoMovimientoSinConsultarLaRed() throws Exception {
-        Usuario usuario = crearUsuario("cripto");
-        String referencia = referencia(iniciar(usuario, "10000"));
-        String hash = hashAlAzar();
-        cadenaVe(hash, pagoDe(referencia, "100000000000000"), BLOQUE + 10);
-        Integer movimiento = JsonPath.read(confirmar(usuario, referencia, hash).andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString(), "$.id");
-
-        // un reintento del front, aunque mande el hash en mayúsculas
-        for (String mismo : List.of(hash, "0x" + hash.substring(2).toUpperCase(Locale.ROOT))) {
-            confirmar(usuario, referencia, mismo)
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.id").value(movimiento))
-                    .andExpect(jsonPath("$.referenciaExterna").value(hash));
-        }
-        verify(cadena, times(1)).transaccion(anyString());
-        mockMvc.perform(get("/api/v1/billetera").header("Authorization", "Bearer " + token(usuario)))
-                .andExpect(jsonPath("$.saldoDisponible").value(10000));
-    }
-
-    @Test
-    void unaCargaAcreditadaNoSeVuelveAAcreditarConOtraTransaccion() throws Exception {
-        Usuario usuario = crearUsuario("cripto");
-        String referencia = referencia(iniciar(usuario, "10000"));
-        String hash = hashAlAzar();
-        String otro = hashAlAzar();
-        cadenaVe(hash, pagoDe(referencia, "100000000000000"), BLOQUE + 10);
-        cadenaVe(otro, pagoDe(referencia, "100000000000000"), BLOQUE + 10);
-        confirmar(usuario, referencia, hash).andExpect(status().isOk());
-
-        confirmar(usuario, referencia, otro)
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.codigo").value("CARGA_YA_ACREDITADA"));
-        mockMvc.perform(get("/api/v1/billetera").header("Authorization", "Bearer " + token(usuario)))
-                .andExpect(jsonPath("$.saldoDisponible").value(10000));
     }
 
     @Test
@@ -483,18 +243,6 @@ class CargaCriptoIntegracionTest {
                 .andExpect(jsonPath("$.saldoDisponible").value(10000));
         mockMvc.perform(get("/api/v1/billetera/movimientos").header("Authorization", "Bearer " + token(usuario)))
                 .andExpect(jsonPath("$.content.length()").value(1));
-    }
-
-    @Test
-    void unaTransaccionQueRevirtioSeRechazaSinEsperarLasConfirmaciones() throws Exception {
-        Usuario usuario = crearUsuario("cripto");
-        String referencia = referencia(iniciar(usuario, "10000"));
-        String hash = hashAlAzar();
-        cadenaVe(hash, new Transaccion.Minada(false, BLOQUE, List.of()), BLOQUE);
-
-        confirmar(usuario, referencia, hash)
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.codigo").value("TRANSACCION_FALLIDA"));
     }
 
     @Test

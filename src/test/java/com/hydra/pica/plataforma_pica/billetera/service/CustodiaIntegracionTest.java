@@ -106,64 +106,7 @@ class CustodiaIntegracionTest {
         assertThat(custodiaService.resumenDelTorneo(organizador, torneo).total()).isEqualByComparingTo(BigDecimal.ZERO);
     }
 
-    @Test
-    void sinPagosLaCustodiaEstaVacia() {
-        CustodiaResumen custodia = custodiaService.resumenDelTorneo(organizador, torneo);
-
-        assertThat(custodia.estado()).isEqualTo(EstadoCustodia.RETENIDA);
-        assertThat(custodia.total()).isEqualByComparingTo(BigDecimal.ZERO);
-    }
-
-    @Test
-    void soloElOrganizadorVeLaCustodia() {
-        assertError(() -> custodiaService.resumenDelTorneo(jugador, torneo), HttpStatus.NOT_FOUND,
-                CodigoError.TORNEO_NO_ENCONTRADO);
-    }
-
-    // --- 2. nadie la mueve antes del cierre ---------------------------------------------------------
-
-    @Test
-    void conElTorneoEnCursoLaPuertaDeSalidaFallaConFondosEnCustodia() {
-        pagoInscripcionService.pagar(jugador, pendienteDePago(jugador));
-        jdbc.update("UPDATE torneo SET estado = 'EN_CURSO' WHERE id = ?", torneo);
-        entityManager.clear();
-
-        assertError(() -> custodiaService.liberarTorneo(torneo), HttpStatus.CONFLICT, CodigoError.FONDOS_EN_CUSTODIA);
-        assertThat(custodiaService.resumenDelTorneo(organizador, torneo).estado()).isEqualTo(EstadoCustodia.RETENIDA);
-        assertBilletera(jugador, "3900.00", "1100.00");
-    }
-
-    @Test
-    void elOrganizadorNoRetiraLosFondosDeSuTorneoAntesDelCierre() {
-        pagoInscripcionService.pagar(jugador, pendienteDePago(jugador));
-
-        assertError(() -> custodiaService.retirarDelTorneo(organizador, torneo), HttpStatus.CONFLICT,
-                CodigoError.FONDOS_EN_CUSTODIA);
-        assertThat(custodiaService.resumenDelTorneo(organizador, torneo).total()).isEqualByComparingTo("1100.00");
-    }
-
-    @Test
-    void niDespuesDelCierreElOrganizadorLosSacaDirecto() {
-        pagoInscripcionService.pagar(jugador, pendienteDePago(jugador));
-        finalizar();
-
-        assertError(() -> custodiaService.retirarDelTorneo(organizador, torneo), HttpStatus.CONFLICT,
-                CodigoError.FONDOS_EN_CUSTODIA);
-        assertThat(custodiaService.resumenDelTorneo(organizador, torneo).eventoTerminado()).isTrue();
-    }
-
-    @Test
-    void laRifaEnVentaTampocoSeLibera() {
-        long rifa = rifaEnVenta(null);
-        ventaRifaService.reservar(jugador, rifa, List.of(1));
-        ventaRifaService.comprar(jugador, rifa, List.of(1), "compra-custodia-1");
-
-        assertError(() -> custodiaService.liberarRifa(rifa), HttpStatus.CONFLICT, CodigoError.FONDOS_EN_CUSTODIA);
-        assertError(() -> custodiaService.retirarDeLaRifa(organizador, rifa), HttpStatus.CONFLICT,
-                CodigoError.FONDOS_EN_CUSTODIA);
-    }
-
-    // --- la puerta de salida, después del cierre (la usa HU-606) -----------------------------------
+    // --- 2. la puerta de salida, después del cierre (la usa HU-606); las reglas, en CustodiaServiceTest ---
 
     @Test
     void conElTorneoFinalizadoSeLiberaUnaSolaVezYSaleDelRetenidoDelPagador() {
@@ -179,42 +122,6 @@ class CustodiaIntegracionTest {
         assertError(() -> custodiaService.liberarTorneo(torneo), HttpStatus.CONFLICT, CodigoError.CUSTODIA_LIBERADA);
         assertError(() -> custodiaService.retirarDelTorneo(organizador, torneo), HttpStatus.CONFLICT,
                 CodigoError.CUSTODIA_LIBERADA);
-    }
-
-    @Test
-    void conElTorneoCanceladoQuedaParaReintegrar() {
-        pagoInscripcionService.pagar(jugador, pendienteDePago(jugador));
-        jdbc.update("UPDATE torneo SET estado = 'CANCELADO', motivo_cancelacion = 'Lluvia' WHERE id = ?", torneo);
-        entityManager.clear();
-
-        assertThat(custodiaService.liberarTorneo(torneo).estado()).isEqualTo(EstadoCustodia.REINTEGRADA);
-    }
-
-    @Test
-    void laRifaSeLiberaAlVencerElPlazoDeReclamo() {
-        long rifa = rifaEnVenta(null);
-        ventaRifaService.reservar(jugador, rifa, List.of(1));
-        ventaRifaService.comprar(jugador, rifa, List.of(1), "compra-custodia-1");
-        jdbc.update("UPDATE rifa SET estado = 'SORTEADA', semilla_obtenida_en = now() - interval '1 hour' WHERE id = ?", rifa);
-        entityManager.clear();
-        assertError(() -> custodiaService.liberarRifa(rifa), HttpStatus.CONFLICT, CodigoError.FONDOS_EN_CUSTODIA);
-
-        jdbc.update("UPDATE rifa SET semilla_obtenida_en = now() - interval '49 hours' WHERE id = ?", rifa);
-        entityManager.clear();
-
-        LiberacionCustodia liberacion = custodiaService.liberarRifa(rifa);
-        assertThat(liberacion.total()).isEqualByComparingTo("550.00");
-        assertBilletera(jugador, "4450.00", "0");
-    }
-
-    @Test
-    void unEventoTerminadoSinPagosSeLiberaVacio() {
-        finalizar();
-
-        LiberacionCustodia liberacion = custodiaService.liberarTorneo(torneo);
-
-        assertThat(liberacion.custodiaId()).isNull();
-        assertThat(liberacion.total()).isEqualByComparingTo(BigDecimal.ZERO);
     }
 
     // --- 3. el comprobante --------------------------------------------------------------------------
@@ -236,23 +143,6 @@ class CustodiaIntegracionTest {
         assertThat(comprobante.total()).isEqualByComparingTo("1100.00");
         assertThat(comprobante.moneda()).isEqualTo("ARS");
         assertThat(comprobante.custodia()).isEqualTo(EstadoCustodia.RETENIDA);
-    }
-
-    @Test
-    void elComprobanteDeOtroNoExiste() {
-        long inscripcion = pendienteDePago(jugador);
-        pagoInscripcionService.pagar(jugador, inscripcion);
-
-        assertError(() -> comprobanteService.deInscripcion(organizador, inscripcion), HttpStatus.NOT_FOUND,
-                CodigoError.INSCRIPCION_NO_ENCONTRADA);
-    }
-
-    @Test
-    void sinPagoNoHayComprobante() {
-        long inscripcion = pendienteDePago(jugador);
-
-        assertError(() -> comprobanteService.deInscripcion(jugador, inscripcion), HttpStatus.NOT_FOUND,
-                CodigoError.COMPROBANTE_NO_ENCONTRADO);
     }
 
     // --- ayudas -------------------------------------------------------------------------------------

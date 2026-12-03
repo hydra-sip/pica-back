@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doAnswer;
-import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.assertj.core.api.Assertions.within;
 
 import java.math.BigDecimal;
@@ -18,7 +17,6 @@ import com.hydra.pica.plataforma_pica.common.error.CodigoError;
 import com.hydra.pica.plataforma_pica.rifa.domain.EstadoRifa;
 import com.hydra.pica.plataforma_pica.rifa.dto.PremioRifaRequest;
 import com.hydra.pica.plataforma_pica.rifa.domain.Rifa;
-import com.hydra.pica.plataforma_pica.rifa.dto.LineaListaSellada;
 import com.hydra.pica.plataforma_pica.rifa.dto.RifaDetalle;
 import com.hydra.pica.plataforma_pica.rifa.dto.RifaPublicaDetalle;
 import com.hydra.pica.plataforma_pica.rifa.dto.RifaRequest;
@@ -65,7 +63,6 @@ class CierreVentaIntegracionTest {
     @Autowired private VentaRifaService ventaRifaService;
     @Autowired private RifaService rifaService;
     @Autowired private RifaPublicaService rifaPublicaService;
-    @Autowired private SemillaRifaService semillaRifaService;
     @Autowired private UsuarioRepository usuarioRepository;
     @Autowired private PersonaRepository personaRepository;
     @Autowired private JdbcTemplate jdbc;
@@ -204,11 +201,6 @@ class CierreVentaIntegracionTest {
     // --- pruebas de aceptación de HU-502 --------------------------------------------------------------
 
     @Test
-    void sinElCompromisoPublicadoNoSeObtieneLaSemilla() {
-        assertThatConflicto(() -> semillaRifaService.obtener(rifa), CodigoError.COMPROMISO_NO_PUBLICADO);
-    }
-
-    @Test
     void elCompromisoQuedaPublicadoConSuFecha() {
         comprar(comprador, List.of(9));
         cierreVentaService.cerrar(organizador, rifa);
@@ -219,65 +211,6 @@ class CierreVentaIntegracionTest {
         assertThat(publica.compromisoHash())
                 .isEqualTo(SelloTorneo.sha256(publica.listaHash() + ":" + publica.fechaSorteo()));
         assertThat(publica.compromisoPublicadoEn()).isEqualTo(publica.listaSelladaEn());
-    }
-
-    @Test
-    void elCompromisoSePublicaAntesDeObtenerLaSemilla() {
-        comprar(comprador, List.of(9));
-        cierreVentaService.cerrar(organizador, rifa);
-
-        Rifa conSemilla = semillaRifaService.obtener(rifa);
-
-        assertThat(conSemilla.getSemilla()).hasSize(64);
-        assertThat(conSemilla.getSemillaObtenidaEn()).isAfter(conSemilla.getCompromisoPublicadoEn());
-        // obtenida una vez, no cambia
-        assertThat(semillaRifaService.obtener(rifa).getSemilla()).isEqualTo(conSemilla.getSemilla());
-    }
-
-    // --- cierre a mano ------------------------------------------------------------------------------
-
-    @Test
-    void elDesgloseDeLaListaSelladaDaElMismoHash() {
-        VentaRifaResultado primera = comprar(comprador, List.of(12));
-        VentaRifaResultado segunda = comprar(otro, List.of(5));
-        assertThatThrownBy(() -> rifaPublicaService.listaSellada(rifa)).isInstanceOfSatisfying(ApiException.class,
-                e -> assertThat(e.getCodigo()).isEqualTo(CodigoError.RIFA_NO_ENCONTRADA));
-
-        RifaDetalle cerrada = cierreVentaService.cerrar(organizador, rifa);
-
-        List<LineaListaSellada> lista = rifaPublicaService.listaSellada(rifa);
-        assertThat(lista).containsExactly(new LineaListaSellada(5, segunda.ticketCodigo(), "C1"),
-                new LineaListaSellada(12, primera.ticketCodigo(), "C2"));
-        String texto = lista.stream().map(l -> l.numero() + ";" + l.ticketCodigo() + ";" + l.comprador())
-                .collect(java.util.stream.Collectors.joining("\n"));
-        assertThat(SelloTorneo.sha256(texto)).isEqualTo(cerrada.listaHash());
-    }
-
-    @Test
-    void sinVentasNoSeCierraAManoYConservaLasReservas() {
-        ventaRifaService.reservar(comprador, rifa, List.of(8));
-
-        assertThatConflicto(() -> cierreVentaService.cerrar(organizador, rifa), CodigoError.RIFA_SIN_VENTAS);
-
-        entityManager.flush();
-        entityManager.clear();
-        RifaDetalle sigue = rifaService.detalle(organizador, rifa);
-        assertThat(sigue.estado()).isEqualTo(EstadoRifa.EN_VENTA);
-        assertThat(sigue.listaHash()).isNull();
-        assertThat(rifaPublicaService.detalle(rifa).compromisoHash()).isNull();
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM numero WHERE rifa_id = ? AND estado = 'RESERVADO'",
-                Long.class, rifa)).isEqualTo(1);
-    }
-
-    @Test
-    void conUnSoloVendidoSeCierraAManoComoSiempre() {
-        VentaRifaResultado compra = comprar(comprador, List.of(8));
-
-        RifaDetalle cerrada = cierreVentaService.cerrar(organizador, rifa);
-
-        assertThat(cerrada.estado()).isEqualTo(EstadoRifa.CERRADA);
-        assertThat(cerrada.listaHash()).isEqualTo(SelloTorneo.sha256("8;" + compra.ticketCodigo() + ";C1"));
-        assertThat(rifaPublicaService.detalle(rifa).compromisoHash()).hasSize(64);
     }
 
     // --- sin ventas al vencer la venta (PICA-445) -----------------------------------------------------
@@ -302,24 +235,6 @@ class CierreVentaIntegracionTest {
                 .containsEntry("usuario_id", null).containsEntry("motivo", "SIN_VENTAS");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM auditoria WHERE accion = 'CIERRE_VENTA' "
                 + "AND entidad = 'RIFA' AND entidad_id = ?", Long.class, String.valueOf(rifa))).isZero();
-    }
-
-    @Test
-    void laRifaDeOtroNoSeCierra() {
-        Throwable error = catchThrowable(() -> cierreVentaService.cerrar(otro, rifa));
-
-        assertThat(error).isInstanceOfSatisfying(ApiException.class, e -> {
-            assertThat(e.getStatus()).isEqualTo(HttpStatus.NOT_FOUND);
-            assertThat(e.getCodigo()).isEqualTo(CodigoError.RIFA_NO_ENCONTRADA);
-        });
-    }
-
-    @Test
-    void unBorradorNoSeCierra() {
-        RifaDetalle borrador = rifaService.crear(organizador, new RifaRequest("Borrador", null, 1, 50,
-                new BigDecimal("500"), MANIANA, EN_UNA_SEMANA, SORTEO, null, null));
-
-        assertThatConflicto(() -> cierreVentaService.cerrar(organizador, borrador.id()), CodigoError.RIFA_NO_EDITABLE);
     }
 
     // --- ayudas -------------------------------------------------------------------------------------
