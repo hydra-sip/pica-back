@@ -16,7 +16,6 @@ import com.hydra.pica.plataforma_pica.EscenarioTorneo;
 import com.hydra.pica.plataforma_pica.TestcontainersConfiguration;
 import com.hydra.pica.plataforma_pica.common.email.EmailService;
 import com.hydra.pica.plataforma_pica.common.error.ApiException;
-import com.hydra.pica.plataforma_pica.common.error.CodigoError;
 import com.hydra.pica.plataforma_pica.common.error.ErrorCampo;
 import com.hydra.pica.plataforma_pica.partido.domain.Decision;
 import com.hydra.pica.plataforma_pica.partido.domain.EstadoPartido;
@@ -29,7 +28,6 @@ import com.hydra.pica.plataforma_pica.partido.dto.PartidoDetalle;
 import com.hydra.pica.plataforma_pica.partido.dto.ResultadoRequest;
 import com.hydra.pica.plataforma_pica.partido.event.ResultadoConfirmado;
 import com.hydra.pica.plataforma_pica.partido.event.ResultadoObjetado;
-import com.hydra.pica.plataforma_pica.torneo.domain.EstadoTorneo;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -44,10 +42,11 @@ import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Cargar el resultado y la evidencia (HU-301, PICA-241) contra Postgres: una prueba por criterio de aceptación, más
- * penales, el próximo cruce y quién ve la evidencia. Aceptarlo, la confirmación al vencer el plazo y el avance de la
- * llave hasta la final (PICA-242). Objetarlo y el aviso (PICA-244), y el laudo (PICA-248). Un torneo individual de
- * 4 con el bracket generado; cada test hace rollback al terminar.
+ * Cargar el resultado y la evidencia (HU-301, PICA-241) contra Postgres, más penales y el próximo cruce. Aceptarlo, la
+ * confirmación al vencer el plazo y el avance de la llave hasta la final (PICA-242). Objetarlo (PICA-244) y el laudo
+ * (PICA-248). Quién puede hacer cada cosa y cuándo está en los unitarios ({@link ResultadoServiceTest},
+ * {@link EvidenciaServiceTest}, {@link LaudoServiceTest}, {@link PartidosTest}). Un torneo individual de 4 con el
+ * bracket generado; cada test hace rollback al terminar.
  */
 @SpringBootTest
 @ActiveProfiles("dev")
@@ -92,28 +91,6 @@ class ResultadoServiceIntegracionTest {
     // --- criterios de aceptación ----------------------------------------------
 
     @Test
-    void enUnPartidoInexistenteOQueNoEstaEnJuegoNoSeCarga() {
-        assertThatThrownBy(() -> resultadoService.cargar(local, 999_999L, resultado(2, 1)))
-                .extracting("codigo").isEqualTo(CodigoError.PARTIDO_NO_ENCONTRADO);
-
-        resultadoService.cargar(local, partido, resultado(2, 1));
-        assertThatThrownBy(() -> resultadoService.cargar(visitante, partido, resultado(0, 3)))
-                .extracting("codigo").isEqualTo(CodigoError.PARTIDO_NO_EN_JUEGO);
-    }
-
-    @Test
-    void sinSerCapitanDeAlgunoDeLosDosLadosNoSeCarga() {
-        Long deOtroPartido = escenario.jugador(
-                jdbc.queryForObject("SELECT id FROM partido WHERE torneo_id = ? AND ronda = 1 AND posicion = 2",
-                        Long.class, torneo), "LOCAL");
-
-        for (Long ajeno : List.of(deOtroPartido, arbitro, organizador)) {
-            assertThatThrownBy(() -> resultadoService.cargar(ajeno, partido, resultado(2, 1)))
-                    .extracting("codigo").isEqualTo(CodigoError.NO_ES_CAPITAN);
-        }
-    }
-
-    @Test
     void unResultadoValidoDejaElPartidoPendienteDeConfirmacionSinEvidencia() {
         PartidoDetalle cargado = resultadoService.cargar(visitante, partido, resultado(2, 1));
 
@@ -132,17 +109,6 @@ class ResultadoServiceIntegracionTest {
                 WHERE accion = 'MODIFICACION' AND entidad = 'PARTIDO' AND entidad_id = ?""",
                 String.valueOf(partido))).isEqualTo(Map.of("resultado", "CARGADO", "lado", "VISITANTE"));
         assertThat(evidenciaService.listar(local, partido)).isEmpty();
-    }
-
-    @Test
-    void unArchivoDeOtroFormatoOMasGrandeQueElTopeNoSeAdjunta() {
-        byte[] pdf = "%PDF-1.7 planilla".getBytes();
-        byte[] fotoEnorme = foto(JPG, EvidenciaService.MAXIMO_IMAGEN + 1);
-
-        assertThatThrownBy(() -> evidenciaService.subir(local, partido, pdf, URL))
-                .satisfies(e -> assertThat(errorEnArchivo(e)).isEqualTo(ErrorCampo.Codigo.FORMATO_INVALIDO));
-        assertThatThrownBy(() -> evidenciaService.subir(local, partido, fotoEnorme, URL))
-                .satisfies(e -> assertThat(errorEnArchivo(e)).isEqualTo(ErrorCampo.Codigo.LONGITUD));
     }
 
     @Test
@@ -192,38 +158,6 @@ class ResultadoServiceIntegracionTest {
         assertThat(partidoService.miProximo(local, torneo)).isEmpty();
     }
 
-    @Test
-    void laEvidenciaLaVenLasPartesLosArbitrosYElOrganizadorNoUnTercero() {
-        evidenciaService.subir(visitante, partido, JPG, URL);
-        Long tercero = escenario.usuario("curioso_resultado", "PARTICIPANTE").getId();
-
-        for (Long puede : List.of(local, visitante, arbitro, organizador)) {
-            assertThat(evidenciaService.listar(puede, partido)).hasSize(1);
-        }
-        assertThatThrownBy(() -> evidenciaService.listar(tercero, partido))
-                .extracting("codigo").isEqualTo(CodigoError.SIN_PERMISO);
-        assertThatThrownBy(() -> evidenciaService.subir(arbitro, partido, JPG, URL))
-                .extracting("codigo").isEqualTo(CodigoError.NO_ES_CAPITAN);
-    }
-
-    @Test
-    void aUnPartidoCerradoNoSeLeSumaEvidencia() {
-        jdbc.update("UPDATE partido SET estado = 'CONFIRMADO' WHERE id = ?", partido);
-        entityManager.clear();
-
-        assertThatThrownBy(() -> evidenciaService.subir(local, partido, JPG, URL))
-                .extracting("codigo").isEqualTo(CodigoError.PARTIDO_CERRADO);
-    }
-
-    @Test
-    void conElTorneoTerminadoTampocoSeCarga() {
-        jdbc.update("UPDATE torneo SET estado = ? WHERE id = ?", EstadoTorneo.FINALIZADO.name(), torneo);
-        entityManager.clear();
-
-        assertThatThrownBy(() -> resultadoService.cargar(local, partido, resultado(2, 1)))
-                .extracting("codigo").isEqualTo(CodigoError.PARTIDO_NO_EN_JUEGO);
-    }
-
     // --- aceptar y avanzar (PICA-242) ------------------------------------------
 
     @Test
@@ -244,18 +178,6 @@ class ResultadoServiceIntegracionTest {
         assertThat(partidoService.miProximo(visitante, torneo)).get()
                 .extracting(PartidoDetalle::nombreRonda).isEqualTo("Final");
         assertThat(partidoService.miProximo(local, torneo)).isEmpty();
-    }
-
-    @Test
-    void loAceptaSoloElRivalYSoloSiHayUnResultadoPendiente() {
-        assertThatThrownBy(() -> resultadoService.aceptar(visitante, partido))
-                .extracting("codigo").isEqualTo(CodigoError.RESULTADO_NO_PENDIENTE);
-        resultadoService.cargar(local, partido, resultado(2, 0));
-
-        assertThatThrownBy(() -> resultadoService.aceptar(local, partido))
-                .extracting("codigo").isEqualTo(CodigoError.RESULTADO_PROPIO);
-        assertThatThrownBy(() -> resultadoService.aceptar(arbitro, partido))
-                .extracting("codigo").isEqualTo(CodigoError.NO_ES_CAPITAN);
     }
 
     @Test
@@ -306,18 +228,6 @@ class ResultadoServiceIntegracionTest {
     // --- objetar (PICA-244) ---------------------------------------------------
 
     @Test
-    void soloSeObjetaUnResultadoPendienteYLoObjetaElRival() {
-        assertThatThrownBy(() -> resultadoService.objetar(visitante, partido, objecion(1, 1, 4, 2)))
-                .extracting("codigo").isEqualTo(CodigoError.RESULTADO_NO_PENDIENTE);
-        resultadoService.cargar(local, partido, resultado(2, 0));
-
-        assertThatThrownBy(() -> resultadoService.objetar(local, partido, objecion(1, 1, 4, 2)))
-                .extracting("codigo").isEqualTo(CodigoError.RESULTADO_PROPIO);
-        assertThatThrownBy(() -> resultadoService.objetar(arbitro, partido, objecion(1, 1, 4, 2)))
-                .extracting("codigo").isEqualTo(CodigoError.NO_ES_CAPITAN);
-    }
-
-    @Test
     void sinEvidenciaPropiaNoSeObjetaYElResultadoSigueLasReglasDeLaCarga() {
         resultadoService.cargar(local, partido, resultado(2, 0));
         evidenciaService.subir(local, partido, JPG, URL);
@@ -350,55 +260,9 @@ class ResultadoServiceIntegracionTest {
                 + " WHERE torneo_id = ? AND ronda = 2)", Integer.class, torneo)).isZero();
     }
 
-    @Test
-    void unaVezObjetadoQuienLoCargoNoLoCambiaYNoSeConfirmaSolo() {
-        resultadoService.cargar(local, partido, resultado(2, 0));
-        evidenciaService.subir(visitante, partido, JPG, URL);
-        resultadoService.objetar(visitante, partido, objecion(0, 1, null, null));
-        jdbc.update("UPDATE partido SET objecion_vence_en = now() - interval '1 second' WHERE id = ?", partido);
-        entityManager.clear();
-
-        assertThatThrownBy(() -> resultadoService.cargar(local, partido, resultado(3, 0)))
-                .extracting("codigo").isEqualTo(CodigoError.PARTIDO_NO_EN_JUEGO);
-        assertThatThrownBy(() -> resultadoService.aceptar(visitante, partido))
-                .extracting("codigo").isEqualTo(CodigoError.RESULTADO_NO_PENDIENTE);
-        assertThat(confirmacionAutomatica.confirmarVencidos()).isZero();
-        assertThat(evidenciaService.subir(local, partido, JPG, URL).lado()).isEqualTo(Lado.LOCAL);
-    }
-
-    @Test
-    void vencidoElPlazoYaNoSeObjeta() {
-        resultadoService.cargar(local, partido, resultado(2, 0));
-        evidenciaService.subir(visitante, partido, JPG, URL);
-        jdbc.update("UPDATE partido SET objecion_vence_en = now() - interval '1 second' WHERE id = ?", partido);
-        entityManager.clear();
-
-        assertThatThrownBy(() -> resultadoService.objetar(visitante, partido, objecion(0, 1, null, null)))
-                .extracting("codigo").isEqualTo(CodigoError.PLAZO_OBJECION_VENCIDO);
-    }
-
     // el aviso de la objeción (al organizador y a los árbitros) está en AvisoObjecionIntegracionTest (PICA-491)
 
     // --- laudo (PICA-248) -------------------------------------------------------
-
-    @Test
-    void sinSerOrganizadorNiArbitroConPermisoNoSeLauda() {
-        Long evidencia = objetado();
-
-        for (Long sinPermiso : List.of(local, visitante, arbitro)) {
-            assertThatThrownBy(() -> laudoService.laudar(sinPermiso, partido, laudo(0, 1, evidencia)))
-                    .extracting("codigo").isEqualTo(CodigoError.SIN_PERMISO);
-        }
-    }
-
-    @Test
-    void unPartidoQueNoEstaObjetadoNoSeLauda() {
-        resultadoService.cargar(local, partido, resultado(2, 0));
-        Long evidencia = evidenciaService.subir(local, partido, JPG, URL).id();
-
-        assertThatThrownBy(() -> laudoService.laudar(organizador, partido, laudo(2, 0, evidencia)))
-                .extracting("codigo").isEqualTo(CodigoError.PARTIDO_NO_OBJETADO);
-    }
 
     @Test
     void elLaudoCitaUnaEvidenciaDelPartidoYSigueLasReglasDelMarcador() {
@@ -502,12 +366,6 @@ class ResultadoServiceIntegracionTest {
     @SuppressWarnings("unchecked")
     private static List<ErrorCampo> errores(Throwable e) {
         return (List<ErrorCampo>) ((ApiException) e).getPropiedades().get("errores");
-    }
-
-    private static ErrorCampo.Codigo errorEnArchivo(Throwable e) {
-        ErrorCampo error = errores(e).getFirst();
-        assertThat(error.campo()).isEqualTo("archivo");
-        return error.codigo();
     }
 
     private static List<String> campos(Throwable e) {

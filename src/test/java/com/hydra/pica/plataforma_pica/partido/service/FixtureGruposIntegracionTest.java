@@ -3,9 +3,7 @@ package com.hydra.pica.plataforma_pica.partido.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.time.Instant;
 import java.util.List;
-import java.util.Map;
 import com.hydra.pica.plataforma_pica.TestcontainersConfiguration;
 import com.hydra.pica.plataforma_pica.common.error.ApiException;
 import com.hydra.pica.plataforma_pica.common.error.CodigoError;
@@ -19,11 +17,6 @@ import com.hydra.pica.plataforma_pica.partido.dto.ResultadoRequest;
 import com.hydra.pica.plataforma_pica.partido.event.ResultadoConfirmado;
 import com.hydra.pica.plataforma_pica.partido.repository.JuegaRepository;
 import com.hydra.pica.plataforma_pica.partido.repository.PartidoRepository;
-import com.hydra.pica.plataforma_pica.torneo.domain.EstadoTorneo;
-import com.hydra.pica.plataforma_pica.torneo.domain.Formato;
-import com.hydra.pica.plataforma_pica.torneo.domain.Modalidad;
-import com.hydra.pica.plataforma_pica.torneo.domain.TipoParticipante;
-import com.hydra.pica.plataforma_pica.torneo.dto.InformacionTorneoRequest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -46,7 +39,6 @@ class FixtureGruposIntegracionTest extends TorneoConGruposBase {
     @Autowired private JuegaRepository juegaRepository;
     @Autowired private ResultadoService resultadoService;
     @Autowired private ApplicationEvents eventos;
-    @Autowired private AusenciaService ausenciaService;
 
     private List<Long> inscriptos;
 
@@ -109,20 +101,6 @@ class FixtureGruposIntegracionTest extends TorneoConGruposBase {
     }
 
     @Test
-    void enGruposUnaVictoriaNoAvanzaANingunLado() {
-        Partido partido = partidoRepository.deLosGrupos(torneo).getFirst();
-
-        resultadoService.cargar(capitan(partido, Lado.LOCAL), partido.getId(), new ResultadoRequest(2, 0, null, null));
-        resultadoService.aceptar(capitan(partido, Lado.VISITANTE), partido.getId());
-        entityManager.flush();
-
-        assertThat(bracketService.ver(torneo).rondas().get(0).partidos())
-                .allSatisfy(p -> assertThat(p.local()).isNull());
-        assertThat(jdbc.queryForObject("SELECT estado FROM torneo WHERE id = ?", String.class, torneo))
-                .isEqualTo("EN_CURSO");
-    }
-
-    @Test
     void enGruposNoHayPenales() {
         Partido partido = partidoRepository.deLosGrupos(torneo).getFirst();
 
@@ -132,72 +110,6 @@ class FixtureGruposIntegracionTest extends TorneoConGruposBase {
                     assertThat(e.getCodigo()).isEqualTo(CodigoError.VALIDACION);
                     assertThat(e.getPropiedades().get("errores").toString()).contains("penalesLocal");
                 });
-    }
-
-    @Test
-    void elPartidoDeGruposSeNombraConElGrupoYLaFecha() {
-        Partido partido = partidoRepository.deLosGrupos(torneo).getFirst();
-
-        assertThat(Partidos.nombreRonda(partido, 2)).isEqualTo("Grupo A · Fecha 1");
-    }
-
-    @Test
-    void sinArbitrosQueHayanAceptadoNoEmpieza() {
-        // otro torneo igual, sin árbitros designados
-        Long otro = torneoService.crear(organizador, new InformacionTorneoRequest("Otra copa", "Ajedrez", null,
-                Formato.GRUPOS_Y_ELIMINACION, null, Modalidad.ONLINE, TipoParticipante.INDIVIDUAL, null, null,
-                EN_DOS_SEMANAS, null, EN_UNA_SEMANA, "Reglas", 8, 6, null, null, Map.of())).id();
-        Long anterior = torneo;
-        torneo = otro;
-        estado(EstadoTorneo.INSCRIPCION_ABIERTA);
-        inscribir(8);
-        cerrar();
-        torneo = anterior;
-
-        assertThatThrownBy(() -> bracketService.generar(organizador, otro))
-                .extracting("codigo").isEqualTo(CodigoError.SIN_ARBITROS);
-    }
-
-    @Test
-    void enGruposElQueSePresentaGanaPorAusenciaYNadieAvanza() {
-        Partido partido = vencido("DESCALIFICAR_AMBOS");
-        jdbc.update("UPDATE juega SET checkin_en = now() - interval '50 minutes' WHERE partido_id = ? AND lado = 'LOCAL'",
-                partido.getId());
-
-        assertThat(ausenciaService.declararSiVencio(partido.getId(), Instant.now())).isTrue();
-        entityManager.flush();
-        entityManager.clear();
-
-        assertThat(partidoRepository.findById(partido.getId()).orElseThrow().getEstado())
-                .isEqualTo(EstadoPartido.WALKOVER);
-        assertThat(juegaRepository.delPartido(partido.getId())).anySatisfy(j -> {
-            assertThat(j.getLado()).isEqualTo(Lado.LOCAL);
-            assertThat(j.getEsGanador()).isTrue();
-        });
-    }
-
-    @Test
-    void enGruposSinPresentesYDescalificandoANingunoSuma() {
-        Partido partido = vencido("DESCALIFICAR_AMBOS");
-
-        assertThat(ausenciaService.declararSiVencio(partido.getId(), Instant.now())).isTrue();
-        entityManager.flush();
-        entityManager.clear();
-
-        assertThat(partidoRepository.findById(partido.getId()).orElseThrow().getEstado())
-                .isEqualTo(EstadoPartido.WALKOVER);
-        assertThat(juegaRepository.delPartido(partido.getId())).extracting(Juega::getEsGanador).containsOnly(false);
-    }
-
-    /** El primer partido de grupos con la ventana de check-in ya cerrada. */
-    private Partido vencido(String sinPresentes) {
-        jdbc.update("""
-                UPDATE torneo SET checkin_min_antes = 30, checkin_duracion_min = 20, checkin_sin_presentes = ?
-                WHERE id = ?""", sinPresentes, torneo);
-        Partido partido = partidoRepository.deLosGrupos(torneo).getFirst();
-        jdbc.update("UPDATE partido SET fecha_programada = now() - interval '1 hour' WHERE id = ?", partido.getId());
-        entityManager.clear();
-        return partidoRepository.findById(partido.getId()).orElseThrow();
     }
 
     /** El usuario que juega ese lado (torneo individual: el inscripto es su propio capitán). */

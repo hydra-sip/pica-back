@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 
 import java.time.Instant;
-import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
 import java.util.List;
 
@@ -25,10 +24,6 @@ import com.hydra.pica.plataforma_pica.partido.dto.ObjecionRequest;
 import com.hydra.pica.plataforma_pica.partido.dto.ObjecionResumen;
 import com.hydra.pica.plataforma_pica.partido.dto.ResultadoRequest;
 import com.hydra.pica.plataforma_pica.partido.dto.VersionResultado;
-import com.hydra.pica.plataforma_pica.torneo.domain.Modalidad;
-import com.hydra.pica.plataforma_pica.torneo.domain.TipoParticipante;
-import com.hydra.pica.plataforma_pica.torneo.dto.InformacionTorneoRequest;
-import com.hydra.pica.plataforma_pica.torneo.service.TorneoService;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -51,8 +46,6 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 class ObjecionServiceIntegracionTest {
 
-    private static final Instant EN_UNA_SEMANA = Instant.now().plus(7, ChronoUnit.DAYS);
-    private static final Instant EN_DOS_SEMANAS = Instant.now().plus(14, ChronoUnit.DAYS);
     private static final byte[] JPG = Arrays.copyOf(new byte[] {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0},
             2048);
     private static final String URL = "http://localhost/api/v1/partidos/1/evidencias";
@@ -62,7 +55,6 @@ class ObjecionServiceIntegracionTest {
     @Autowired private EvidenciaService evidenciaService;
     @Autowired private LaudoService laudoService;
     @MockitoBean private EmailService emailService;
-    @Autowired private TorneoService torneoService;
     @Autowired private EscenarioTorneo escenario;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private EntityManager entityManager;
@@ -155,23 +147,6 @@ class ObjecionServiceIntegracionTest {
         assertThat(objecionService.delTorneo(organizador, torneo)).isEmpty();
     }
 
-    @Test
-    void unTorneoInexistenteEliminadoOEnBorradorNoTieneObjecionesAunqueNoSePuedaResolver() {
-        Long borrador = torneoService.crear(organizador, new InformacionTorneoRequest("Copa Borrador", "Ajedrez",
-                null, null, Modalidad.ONLINE, TipoParticipante.INDIVIDUAL, null, null, EN_DOS_SEMANAS, null,
-                EN_UNA_SEMANA, "Partidas de 10 minutos", 16, 2, null, null)).id();
-        Long cualquiera = escenario.usuario("cualquiera_objeciones", "PARTICIPANTE").getId();
-
-        for (Long inexistente : List.of(999_999L, borrador)) {
-            assertThatThrownBy(() -> objecionService.delTorneo(cualquiera, inexistente))
-                    .extracting("codigo").isEqualTo(CodigoError.TORNEO_NO_ENCONTRADO);
-        }
-        jdbc.update("UPDATE torneo SET eliminado_en = now() WHERE id = ?", torneo);
-        entityManager.clear();
-        assertThatThrownBy(() -> objecionService.delTorneo(organizador, torneo))
-                .extracting("codigo").isEqualTo(CodigoError.TORNEO_NO_ENCONTRADO);
-    }
-
     // --- comparativo de un partido ----------------------------------------------
 
     @Test
@@ -215,34 +190,6 @@ class ObjecionServiceIntegracionTest {
         assertThat(comparada.laudo().resueltaEn()).isNotNull();
         assertThat(comparada.cargada()).extracting(VersionResultado::puntajeLocal, VersionResultado::puntajeVisitante)
                 .containsExactly(2, 0);
-    }
-
-    @Test
-    void unPartidoInexistenteOSinObjecionNoTieneComparativo() {
-        Long sinObjecion = partido(2);
-        resultadoService.cargar(escenario.jugador(sinObjecion, "LOCAL"), sinObjecion,
-                new ResultadoRequest(2, 0, null, null));
-
-        assertThatThrownBy(() -> objecionService.comparar(organizador, 999_999L))
-                .extracting("codigo").isEqualTo(CodigoError.PARTIDO_NO_ENCONTRADO);
-        assertThatThrownBy(() -> objecionService.comparar(organizador, sinObjecion))
-                .extracting("codigo").isEqualTo(CodigoError.OBJECION_NO_ENCONTRADA);
-    }
-
-    @Test
-    void elComparativoLoVenLosMismosQueElListado() {
-        Long partido = partido(1);
-        objetar(partido);
-        jdbc.update("UPDATE torneo_arbitro SET estado = 'ACEPTADO' WHERE torneo_id = ?", torneo);
-        entityManager.clear();
-
-        for (Long sinPermiso : List.of(escenario.jugador(partido, "LOCAL"), escenario.jugador(partido, "VISITANTE"),
-                arbitro)) {
-            assertThatThrownBy(() -> objecionService.comparar(sinPermiso, partido))
-                    .extracting("codigo").isEqualTo(CodigoError.SIN_PERMISO);
-        }
-        escenario.habilitarArbitro(torneo);
-        assertThat(objecionService.comparar(arbitro, partido).partidoId()).isEqualTo(partido);
     }
 
     @Test

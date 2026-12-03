@@ -181,6 +181,17 @@ class TablaGrupoTest {
         assertThat(fila(tabla, D).perdidos()).isEqualTo(1);
     }
 
+    @Test
+    void antesDeJugarTodosEstanEnCeroYCompartenElPuesto() {
+        Tabla tabla = calcular(false);
+
+        assertThat(tabla.filas()).extracting(Fila::inscripcionId).containsExactly(A, B, C, D);
+        assertThat(tabla.filas()).extracting(Fila::posicion).containsOnly(1);
+        assertThat(tabla.filas()).extracting(Fila::puntos).containsOnly(0);
+        assertThat(tabla.filas()).extracting(Fila::clasifica).containsOnly(false);
+        assertThat(tabla.desempatesPendientes()).isEmpty();
+    }
+
     // --- datos ----------------------------------------------------------------
 
     /** A le gana a B, B a C y C a A, y los tres a D: 6 puntos cada uno. */
