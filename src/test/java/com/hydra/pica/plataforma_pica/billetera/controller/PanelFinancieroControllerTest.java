@@ -69,13 +69,15 @@ class PanelFinancieroControllerTest {
     void panel() throws Exception {
         when(panelFinancieroService.delTorneo(USUARIO_ID, 7L)).thenReturn(new PanelFinanciero(7L, "Copa",
                 EstadoTorneo.EN_CURSO, false, null, "ARS", new BigDecimal("4000.00"), new BigDecimal("400.00"),
-                BigDecimal.ZERO, new BigDecimal("500.00"), new BigDecimal("500.00"), new BigDecimal("3500.00"), BigDecimal.ZERO, 4));
+                BigDecimal.ZERO, BigDecimal.ZERO, new BigDecimal("500.00"), new BigDecimal("500.00"),
+                new BigDecimal("3500.00"), BigDecimal.ZERO, 4));
 
         mockMvc.perform(get("/api/v1/torneos/7/panel-financiero"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.recaudado").value(4000.00))
                 .andExpect(jsonPath("$.reintegroOrganizador").value(500.00))
                 .andExpect(jsonPath("$.comprometidoEnPremios").value(3500.00))
+                .andExpect(jsonPath("$.aporteRifaAcreditado").value(0))
                 .andExpect(jsonPath("$.liquidado").value(false));
     }
 

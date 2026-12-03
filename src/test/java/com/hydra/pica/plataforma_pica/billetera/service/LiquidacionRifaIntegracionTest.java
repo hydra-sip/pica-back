@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 
 import com.hydra.pica.plataforma_pica.TestcontainersConfiguration;
+import com.hydra.pica.plataforma_pica.billetera.dto.PanelFinanciero;
 import com.hydra.pica.plataforma_pica.billetera.dto.RepartoLiquidacion;
 import com.hydra.pica.plataforma_pica.billetera.service.LiquidacionRifaService.LiquidacionRifa;
 import com.hydra.pica.plataforma_pica.common.error.ApiException;
@@ -64,6 +65,7 @@ class LiquidacionRifaIntegracionTest {
     @Autowired private LiquidacionService liquidacionService;
     @Autowired private PozoTorneoService pozoTorneoService;
     @Autowired private RepartoLiquidacionService repartoLiquidacionService;
+    @Autowired private PanelFinancieroService panelFinancieroService;
     @Autowired private RifaService rifaService;
     @Autowired private VentaRifaService ventaRifaService;
     @Autowired private TicketService ticketService;
@@ -226,6 +228,33 @@ class LiquidacionRifaIntegracionTest {
         // lo repartido entre la rifa y el torneo da lo que retenía la rifa
         assertThat(jdbc.queryForObject("SELECT sum(monto) FROM movimiento WHERE referencia_externa LIKE ?",
                 BigDecimal.class, "liq-r" + rifa + "-%")).isEqualByComparingTo("1650.00");
+    }
+
+    @Test
+    void elPanelDelTorneoLiquidadoSumaElAporteRecienCuandoSeLiquidaLaRifa() {
+        long torneo = torneoConDosJugadores();
+        conTorneo(torneo);
+        terminar(torneo);
+        liquidacionService.liquidarTorneo(torneo);
+        sortear(3, 1);
+        entityManager.flush();
+        entityManager.clear();
+
+        // el 1.º cobró el pozo; los 300 de la rifa todavía no se pagaron
+        PanelFinanciero antes = panelFinancieroService.delTorneo(organizador, torneo);
+        assertThat(antes.liquidado()).isTrue();
+        assertThat(antes.comprometidoEnPremios()).isEqualByComparingTo("2000.00");
+        assertThat(antes.aporteRifa()).isEqualByComparingTo("300.00");
+        assertThat(antes.aporteRifaAcreditado()).isEqualByComparingTo("0");
+
+        liquidacionRifaService.liquidarRifa(rifa);
+        entityManager.flush();
+        entityManager.clear();
+
+        PanelFinanciero despues = panelFinancieroService.delTorneo(organizador, torneo);
+        assertThat(despues.comprometidoEnPremios()).isEqualByComparingTo("2300.00");
+        assertThat(despues.aporteRifa()).isEqualByComparingTo("300.00");
+        assertThat(despues.aporteRifaAcreditado()).isEqualByComparingTo("300.00");
     }
 
     // --- el aporte al pozo, repartido entre los integrantes del equipo (CR-05) ----------------------

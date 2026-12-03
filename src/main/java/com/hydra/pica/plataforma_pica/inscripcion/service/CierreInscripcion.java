@@ -27,6 +27,7 @@ import com.hydra.pica.plataforma_pica.torneo.domain.Torneo;
 import com.hydra.pica.plataforma_pica.torneo.repository.TorneoRepository;
 import com.hydra.pica.plataforma_pica.user.repository.UsuarioRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 /**
@@ -46,26 +47,38 @@ public class CierreInscripcion {
     private final Drand drand;
     private final Clock clock;
 
+    @Value("${app.torneos.sorteo-anticipado:false}")
+    private boolean anticipado;
+
     /** @param actorId el organizador que cierra a mano; null si se cierra sola, por cupo o por fecha */
     public void cerrar(Torneo torneo, MotivoCierre motivo, Long actorId) {
+        Instant ahora = Instant.now(clock);
         torneo.setEstado(EstadoTorneo.INSCRIPCION_CERRADA);
         int canceladas = cancelarLasQueQuedanEnCurso(torneo);
         torneo.setListaHash(SelloTorneo.lista(lineas(torneo)));
-        torneo.setListaSelladaEn(Instant.now(clock));
+        torneo.setListaSelladaEn(ahora);
         if (torneo.getFormato() == Formato.GRUPOS_Y_ELIMINACION) {
-            comprometerSorteoDeGrupos(torneo);
+            comprometerSorteoDeGrupos(torneo, ahora);
         }
         auditar(torneo, motivo, actorId, canceladas);
         torneoRepository.saveAndFlush(torneo);
     }
 
     /**
-     * Con grupos (CR-02, PICA-397): la semilla del sorteo de grupos va a ser el valor de la próxima ronda de drand, que
-     * todavía no salió. Se publica el compromiso con la lista ya sellada, así nadie (ni el organizador ni la
-     * plataforma) elige la semilla.
+     * Con grupos (CR-02, PICA-397): la semilla del sorteo de grupos va a ser el valor de una ronda de drand que todavía
+     * no salió, y se publica el compromiso con la lista ya sellada. Es la ronda de la fecha de cierre anunciada más
+     * {@link SorteoGrupos#MARGEN_DEL_CIERRE} (PICA-489), aunque se cierre antes, a mano o por cupo: esa fecha es pública
+     * desde que se publicó el torneo, así que la ronda no depende de cuándo se cierra y nadie (ni el organizador ni la
+     * plataforma) la puede elegir después de ver su valor.
+     *
+     * <p>Si esa ronda ya salió (el cierre por fecha llegó tarde, o las fechas son pasadas en el ambiente de prueba), o con
+     * {@code app.torneos.sorteo-anticipado=true} (solo para la demo), es la siguiente al cierre, como en la rifa.
      */
-    private void comprometerSorteoDeGrupos(Torneo torneo) {
-        long ronda = drand.ronda(Instant.now(clock)) + 1;
+    private void comprometerSorteoDeGrupos(Torneo torneo, Instant ahora) {
+        long siguiente = drand.ronda(ahora) + 1;
+        Instant cierre = torneo.getCierreInscripcionEn();
+        long anunciada = cierre == null ? 0 : drand.ronda(cierre.plus(SorteoGrupos.MARGEN_DEL_CIERRE));
+        long ronda = anticipado || anunciada < siguiente ? siguiente : anunciada;
         torneo.setSemillaRonda(ronda);
         torneo.setCompromisoHash(SorteoGrupos.compromiso(torneo.getListaHash(), ronda));
     }

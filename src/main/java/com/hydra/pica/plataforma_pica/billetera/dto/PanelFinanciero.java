@@ -13,6 +13,8 @@ import com.hydra.pica.plataforma_pica.torneo.domain.EstadoTorneo;
  * @param recaudado             lo que pagaron los inscriptos y está en custodia, sin gastos administrativos
  * @param gastosAdministrativos lo que pagaron aparte los inscriptos: va a la plataforma
  * @param aporteRifa            lo que su rifa destina al pozo, por lo vendido hasta ahora
+ * @param aporteRifaAcreditado  la parte de {@code aporteRifa} que ya se acreditó a los ganadores: con el torneo
+ *                              liquidado antes que la rifa, llega cuando se liquida la rifa; mientras tanto, 0
  * @param gastos                los gastos del torneo que se reintegran: los comunes y los honorarios depositados
  * @param reintegroOrganizador  los gastos, hasta lo recaudado: lo que cobra el organizador
  * @param comprometidoEnPremios en curso, lo recaudado menos el reintegro, más el aporte de la rifa; liquidado, lo que
@@ -30,6 +32,7 @@ public record PanelFinanciero(
         BigDecimal recaudado,
         BigDecimal gastosAdministrativos,
         BigDecimal aporteRifa,
+        BigDecimal aporteRifaAcreditado,
         BigDecimal gastos,
         BigDecimal reintegroOrganizador,
         BigDecimal comprometidoEnPremios,

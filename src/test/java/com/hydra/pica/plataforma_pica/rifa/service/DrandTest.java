@@ -25,6 +25,18 @@ class DrandTest {
     }
 
     @Test
+    void laSalidaDeUnaRondaEsCuandoEmpiezaASerLaVigente() {
+        assertThat(drand.salida(1)).isEqualTo(Instant.ofEpochSecond(GENESIS));
+        assertThat(drand.salida(1000)).isEqualTo(Instant.ofEpochSecond(GENESIS + 999 * 3));
+        // la del 2/12/2026 a las 14:04:48 UTC, tal como figura en api.drand.sh
+        assertThat(drand.salida(34472308)).isEqualTo(Instant.parse("2026-12-02T14:04:48Z"));
+        for (long ronda : new long[] {2, 1000, 34472308}) {
+            assertThat(drand.ronda(drand.salida(ronda))).isEqualTo(ronda);
+            assertThat(drand.ronda(drand.salida(ronda).minusSeconds(1))).isEqualTo(ronda - 1);
+        }
+    }
+
+    @Test
     void elPulsoEsValidoSiEsDeLaRondaYSuRandomnessEsElSha256DeLaFirma() {
         // la ronda 1000 tal como la devuelve drand
         String firma = "b44679b9a59af2ec876b1a6b1ad52ea9b1615fc3982b19576350f93447cb1125e342b73a8dd2bacbe47e4b6b63ed5e39";
