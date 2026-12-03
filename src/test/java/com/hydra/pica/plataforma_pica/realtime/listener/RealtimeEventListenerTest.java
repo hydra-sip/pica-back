@@ -3,6 +3,8 @@ package com.hydra.pica.plataforma_pica.realtime.listener;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Consumer;
+import java.util.stream.Stream;
 
 import com.hydra.pica.plataforma_pica.partido.dto.BracketTorneo;
 import com.hydra.pica.plataforma_pica.partido.event.ResultadoConfirmado;
@@ -15,7 +17,14 @@ import com.hydra.pica.plataforma_pica.realtime.service.RealtimeNotifier;
 import com.hydra.pica.plataforma_pica.rifa.domain.EstadoNumero;
 import com.hydra.pica.plataforma_pica.rifa.domain.EstadoRifa;
 import com.hydra.pica.plataforma_pica.rifa.domain.Rifa;
+import com.hydra.pica.plataforma_pica.rifa.dto.DecisionReclamo;
+import com.hydra.pica.plataforma_pica.rifa.domain.EstadoReclamo;
+import com.hydra.pica.plataforma_pica.rifa.event.FondosReclamoLiberados;
 import com.hydra.pica.plataforma_pica.rifa.event.NumerosVendidos;
+import com.hydra.pica.plataforma_pica.rifa.event.ReclamoRifaResuelto;
+import com.hydra.pica.plataforma_pica.rifa.event.RifaCancelada;
+import com.hydra.pica.plataforma_pica.rifa.event.RifaSorteada;
+import com.hydra.pica.plataforma_pica.rifa.event.VentaRifaCerrada;
 import com.hydra.pica.plataforma_pica.rifa.repository.NumeroRepository;
 import com.hydra.pica.plataforma_pica.rifa.repository.RifaRepository;
 import com.hydra.pica.plataforma_pica.torneo.domain.EstadoDesignacion;
@@ -24,9 +33,12 @@ import com.hydra.pica.plataforma_pica.torneo.domain.Torneo;
 import com.hydra.pica.plataforma_pica.torneo.event.DesignacionRespondida;
 import com.hydra.pica.plataforma_pica.torneo.event.ReprogramacionRechazada;
 import com.hydra.pica.plataforma_pica.torneo.event.TorneoEstadoCambiado;
+import com.hydra.pica.plataforma_pica.torneo.event.TorneoReprogramado;
 import com.hydra.pica.plataforma_pica.torneo.repository.TorneoRepository;
 import com.hydra.pica.plataforma_pica.torneo.service.PozoTorneoService;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -272,5 +284,109 @@ class RealtimeEventListenerTest {
         assertThat(msg.rifaId()).isEqualTo(5L);
         assertThat(msg.estado()).isEqualTo(EstadoRifa.EN_REVISION);
         assertThat(msg.pozoRifa()).isEqualByComparingTo("1000.00");
+    }
+
+    @Test
+    @DisplayName("Reprogramar el torneo (CR-01-4) publica TORNEO_REPROGRAMADO con el bracket y el pozo")
+    void torneoReprogramadoPublicaEnTopic() {
+        torneo.setEstado(EstadoTorneo.INSCRIPCION_ABIERTA);
+        when(torneoRepository.findById(1L)).thenReturn(Optional.of(torneo));
+        when(bracketService.ver(1L)).thenReturn(bracket);
+        when(pozoTorneoService.calcularPozo(1L)).thenReturn(new BigDecimal("20000.00"));
+
+        listener.onTorneoReprogramado(new TorneoReprogramado(1L, 5L));
+
+        ArgumentCaptor<EventoTorneoMessage> captor = ArgumentCaptor.forClass(EventoTorneoMessage.class);
+        verify(realtimeNotifier).publicarTorneo(eq(1L), captor.capture());
+        assertThat(captor.getValue()).extracting(EventoTorneoMessage::tipo, EventoTorneoMessage::estado,
+                        EventoTorneoMessage::bracket)
+                .containsExactly("TORNEO_REPROGRAMADO", EstadoTorneo.INSCRIPCION_ABIERTA, bracket);
+        assertThat(captor.getValue().pozo()).isEqualByComparingTo("20000.00");
+    }
+
+    @Test
+    @DisplayName("Si no se puede armar el bracket, el mensaje sale igual sin bracket")
+    void sinBracketElMensajeSaleIgual() {
+        when(torneoRepository.findById(1L)).thenReturn(Optional.of(torneo));
+        when(bracketService.ver(1L)).thenThrow(new IllegalStateException("sin partidos"));
+        when(pozoTorneoService.calcularPozo(1L)).thenReturn(BigDecimal.ZERO);
+
+        listener.onTorneoReprogramado(new TorneoReprogramado(1L, 5L));
+
+        ArgumentCaptor<EventoTorneoMessage> captor = ArgumentCaptor.forClass(EventoTorneoMessage.class);
+        verify(realtimeNotifier).publicarTorneo(eq(1L), captor.capture());
+        assertThat(captor.getValue().bracket()).isNull();
+    }
+
+    @ParameterizedTest(name = "{1}")
+    @MethodSource("cambiosDeEstadoDeLaRifa")
+    @DisplayName("Cada cambio de estado de la rifa publica ESTADO_CAMBIADO en /topic/rifas/{id} con lo recaudado")
+    void cadaCambioDeEstadoDeLaRifaSePublica(Consumer<RealtimeEventListener> evento, EstadoRifa estado) {
+        Rifa rifa = new Rifa();
+        rifa.setPrecioNumero(new BigDecimal("100.00"));
+        rifa.setPctDestinadoTorneo(10);
+        when(rifaRepository.findById(5L)).thenReturn(Optional.of(rifa));
+        when(numeroRepository.countByIdRifaIdAndEstado(5L, EstadoNumero.VENDIDO)).thenReturn(10L);
+
+        evento.accept(listener);
+
+        ArgumentCaptor<EventoRifaMessage> captor = ArgumentCaptor.forClass(EventoRifaMessage.class);
+        verify(realtimeNotifier).publicarRifa(eq(5L), captor.capture());
+        EventoRifaMessage msg = captor.getValue();
+        assertThat(msg).extracting(EventoRifaMessage::tipo, EventoRifaMessage::torneoId, EventoRifaMessage::estado,
+                        EventoRifaMessage::cantidadVendidos)
+                .containsExactly("ESTADO_CAMBIADO", 1L, estado, 10);
+        assertThat(msg.pozoRifa()).isEqualByComparingTo("900.00");
+        assertThat(msg.aporteTorneo()).isEqualByComparingTo("100.00");
+    }
+
+    static Stream<Arguments> cambiosDeEstadoDeLaRifa() {
+        return Stream.of(
+                Arguments.of((Consumer<RealtimeEventListener>) l -> l.onVentaRifaCerrada(new VentaRifaCerrada(5L, 1L)),
+                        EstadoRifa.CERRADA),
+                Arguments.of((Consumer<RealtimeEventListener>) l -> l.onRifaSorteada(new RifaSorteada(5L, 1L)),
+                        EstadoRifa.SORTEADA),
+                Arguments.of((Consumer<RealtimeEventListener>) l -> l.onRifaCancelada(new RifaCancelada(5L, 1L)),
+                        EstadoRifa.CANCELADA),
+                Arguments.of((Consumer<RealtimeEventListener>) l -> l.onFondosReclamoLiberados(
+                        new FondosReclamoLiberados(3L, 5L, 1L, EstadoRifa.LIQUIDADA, null)), EstadoRifa.LIQUIDADA),
+                Arguments.of((Consumer<RealtimeEventListener>) l -> l.onReclamoRifaResuelto(new ReclamoRifaResuelto(
+                        3L, 5L, 1L, DecisionReclamo.SIN_FRAUDE, EstadoReclamo.RECHAZADO, "Todo en orden", true)),
+                        EstadoRifa.SORTEADA));
+    }
+
+    @Test
+    @DisplayName("Un reclamo resuelto con otros todavía abiertos no cambia el estado de la rifa")
+    void reclamoResueltoSinSalirDeRevisionNoPublica() {
+        listener.onReclamoRifaResuelto(new ReclamoRifaResuelto(3L, 5L, 1L, DecisionReclamo.SIN_FRAUDE,
+                EstadoReclamo.RECHAZADO, "Todo en orden", false));
+
+        verifyNoInteractions(realtimeNotifier, rifaRepository);
+    }
+
+    @Test
+    @DisplayName("Una rifa sin torneo no aporta al pozo")
+    void unaRifaSinTorneoNoAportaAlPozo() {
+        Rifa rifa = new Rifa();
+        rifa.setPrecioNumero(new BigDecimal("100.00"));
+        when(rifaRepository.findById(5L)).thenReturn(Optional.of(rifa));
+        when(numeroRepository.countByIdRifaIdAndEstado(5L, EstadoNumero.VENDIDO)).thenReturn(10L);
+
+        listener.onRifaSorteada(new RifaSorteada(5L, null));
+
+        ArgumentCaptor<EventoRifaMessage> captor = ArgumentCaptor.forClass(EventoRifaMessage.class);
+        verify(realtimeNotifier).publicarRifa(eq(5L), captor.capture());
+        assertThat(captor.getValue().aporteTorneo()).isEqualByComparingTo("0");
+        assertThat(captor.getValue().pozoRifa()).isEqualByComparingTo("1000.00");
+    }
+
+    @Test
+    @DisplayName("Si la rifa ya no existe no se publica nada")
+    void sinRifaNoSePublica() {
+        when(rifaRepository.findById(5L)).thenReturn(Optional.empty());
+
+        listener.onRifaCancelada(new RifaCancelada(5L, 1L));
+
+        verifyNoInteractions(realtimeNotifier);
     }
 }

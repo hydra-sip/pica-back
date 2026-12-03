@@ -48,10 +48,13 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.Spy;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpStatus;
 import org.springframework.test.util.ReflectionTestUtils;
 
 @ExtendWith(MockitoExtension.class)
@@ -167,6 +170,22 @@ class PronosticoServiceTest {
                 .hasMessageContaining("aún no tiene ambos rivales definidos");
     }
 
+    @ParameterizedTest
+    @EnumSource(value = EstadoTorneo.class, names = {"BORRADOR", "CANCELACION_EN_REVISION", "CANCELADO"})
+    @DisplayName("Con el torneo en borrador, cancelado o con la cancelación en revisión no se pronostica")
+    void unTorneoEnBorradorCanceladoOEnRevisionNoSePronostica(EstadoTorneo estado) {
+        torneo.setEstado(estado);
+        when(partidos.buscarBloqueado(10L)).thenReturn(partido);
+        when(juegaRepository.delPartido(10L)).thenReturn(lados);
+
+        assertThatThrownBy(() -> pronosticoService.pronosticar(55L, 10L, new PronosticoRequest("1")))
+                .isInstanceOfSatisfying(ApiException.class, e -> {
+                    assertThat(e.getStatus()).isEqualTo(HttpStatus.CONFLICT);
+                    assertThat(e.getCodigo()).isEqualTo(CodigoError.PRONOSTICO_FUERA_DE_VENTANA);
+                });
+        verify(pronosticoRepository, never()).save(any(Pronostico.class));
+    }
+
     @Test
     @DisplayName("Criterio 2: Error al intentar pronosticar sin indicar resultado válido (formato incorrecto)")
     void pronosticarFormatoInvalidoLanzaValidacion() {
@@ -243,6 +262,38 @@ class PronosticoServiceTest {
 
         assertThat(pEmpate.getPuntos()).isEqualTo(3);
         assertThat(pLocal.getPuntos()).isEqualTo(0);
+    }
+
+    @Test
+    @DisplayName("Un walkover no tiene marcador: acierta quien eligió al que ganó")
+    void unWalkoverSePuntuaSegunQuienGano() {
+        lados.get(0).setEsGanador(false);
+        lados.get(1).setEsGanador(true);
+        Pronostico acierta = new Pronostico(usuario, partido, Eleccion.VISITANTE);
+        Pronostico falla = new Pronostico(new Usuario(), partido, Eleccion.LOCAL);
+        when(pronosticoRepository.delPartido(10L)).thenReturn(List.of(acierta, falla));
+        when(juegaRepository.delPartido(10L)).thenReturn(lados);
+
+        pronosticoService.calcularPuntos(10L, 102L);
+
+        assertThat(acierta.getPuntos()).isEqualTo(3);
+        assertThat(falla.getPuntos()).isZero();
+    }
+
+    @Test
+    @DisplayName("Sin marcador y sin ganador, el resultado real es el empate")
+    void sinMarcadorNiGanadorAciertaElEmpate() {
+        lados.get(0).setEsGanador(false);
+        lados.get(1).setEsGanador(false);
+        Pronostico empate = new Pronostico(usuario, partido, Eleccion.EMPATE);
+        Pronostico local = new Pronostico(new Usuario(), partido, Eleccion.LOCAL);
+        when(pronosticoRepository.delPartido(10L)).thenReturn(List.of(empate, local));
+        when(juegaRepository.delPartido(10L)).thenReturn(lados);
+
+        pronosticoService.calcularPuntos(10L, null);
+
+        assertThat(empate.getPuntos()).isEqualTo(3);
+        assertThat(local.getPuntos()).isZero();
     }
 
     @Test

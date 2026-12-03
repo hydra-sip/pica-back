@@ -1,17 +1,14 @@
 package com.hydra.pica.plataforma_pica.partido.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 
-import com.hydra.pica.plataforma_pica.partido.event.AusenciaDeclarada;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
@@ -21,7 +18,6 @@ import java.util.Map;
 import com.hydra.pica.plataforma_pica.EscenarioTorneo;
 import com.hydra.pica.plataforma_pica.TestcontainersConfiguration;
 import com.hydra.pica.plataforma_pica.common.email.EmailService;
-import com.hydra.pica.plataforma_pica.common.error.CodigoError;
 import com.hydra.pica.plataforma_pica.partido.domain.EstadoPartido;
 import com.hydra.pica.plataforma_pica.partido.domain.Lado;
 import com.hydra.pica.plataforma_pica.partido.dto.EventoPartido;
@@ -51,7 +47,8 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * La victoria por ausencia al vencer la ventana de check-in (HU-309, PICA-252) contra Postgres, llamando a mano a
  * {@link AusenciaAutomatica#declararVencidas()}. Un torneo individual de 4 en curso que empezó ayer; las ventanas se
- * arman con fechas relativas a ahora. Cada test hace rollback al terminar.
+ * arman con fechas relativas a ahora. Cada test hace rollback al terminar. Los criterios sin presentes, la final y el
+ * partido hermano están en {@link AusenciaServiceTest}; el texto de los mails, en {@link AvisoAusenciaTest}.
  */
 @SpringBootTest
 @ActiveProfiles("dev")
@@ -112,34 +109,6 @@ class AusenciaAutomaticaIntegracionTest {
     }
 
     @Test
-    void unWalkoverEnLaFinalTerminaElTorneoConSusPosiciones() {
-        Long laFinal = llegarALaFinal();
-        Long campeon = inscripcion(laFinal, "VISITANTE");
-        Long finalista = inscripcion(laFinal, "LOCAL");
-        vencerLaVentana(laFinal, "VISITANTE");
-
-        assertThat(ausenciaAutomatica.declararVencidas()).isEqualTo(1);
-
-        assertThat(ver(laFinal).estado()).isEqualTo(EstadoPartido.WALKOVER);
-        assertThat(jdbc.queryForObject("SELECT estado FROM torneo WHERE id = ?", String.class, torneo))
-                .isEqualTo("FINALIZADO");
-        assertThat(jdbc.queryForList("SELECT posicion FROM inscripcion WHERE torneo_id = ? ORDER BY posicion",
-                Integer.class, torneo)).containsExactly(1, 2, 3, 3);
-        assertThat(posicion(campeon)).isEqualTo(1);
-        assertThat(posicion(finalista)).isEqualTo(2);
-    }
-
-    @Test
-    void unWalkoverNoSePuedeObjetar() {
-        vencerLaVentana(partido, "VISITANTE");
-        ausenciaAutomatica.declararVencidas();
-
-        assertThatThrownBy(() -> resultadoService.objetar(escenario.jugador(partido, "LOCAL"), partido,
-                new ObjecionRequest("Llegué tarde", 1, 0, null, null)))
-                .extracting("codigo").isEqualTo(CodigoError.RESULTADO_NO_PENDIENTE);
-    }
-
-    @Test
     void losPronosticosDeUnWalkoverSePuntuanSegunQuienGano() {
         Long acierta = escenario.usuario("acierta_ausencia", "PARTICIPANTE").getId();
         Long falla = escenario.usuario("falla_ausencia", "PARTICIPANTE").getId();
@@ -153,22 +122,6 @@ class AusenciaAutomaticaIntegracionTest {
 
         assertThat(puntos(acierta, partido)).isEqualTo(3);
         assertThat(puntos(falla, partido)).isZero();
-    }
-
-    @Test
-    void elWalkoverQuedaEnLaAuditoriaHechoPorElSistemaConElLadoAusente() {
-        Long ausente = inscripcion(partido, "VISITANTE");
-        vencerLaVentana(partido, "LOCAL");
-
-        ausenciaAutomatica.declararVencidas();
-        entityManager.flush();
-
-        assertThat(jdbc.queryForList("""
-                SELECT usuario_id IS NULL AS sistema, detalle ->> 'lado' AS lado,
-                       (detalle ->> 'inscripcionId')::bigint AS inscripcion
-                FROM auditoria WHERE accion = 'MODIFICACION' AND entidad = 'PARTIDO' AND entidad_id = ?
-                  AND detalle ->> 'resultado' = 'WALKOVER'""", String.valueOf(partido)))
-                .containsExactly(Map.of("sistema", true, "lado", "VISITANTE", "inscripcion", ausente));
     }
 
     @Test
@@ -190,33 +143,7 @@ class AusenciaAutomaticaIntegracionTest {
         assertThat(ver(partido).estado()).isEqualTo(EstadoPartido.WALKOVER);
     }
 
-    @Test
-    void unResultadoConfirmadoQueNoEsWalkoverNoSeAvisaComoAusencia() {
-        resultadoService.cargar(escenario.jugador(partido, "LOCAL"), partido, new ResultadoRequest(2, 0, null, null));
-        resultadoService.aceptar(escenario.jugador(partido, "VISITANTE"), partido);
-        entityManager.flush();
-
-        avisoAusencia.avisar(new ResultadoConfirmado(torneo, partido, inscripcion(partido, "LOCAL"), false));
-
-        verifyNoInteractions(emailService);
-    }
-
     // --- sin presentes: reprogramar ----------------------------------------------------
-
-    @Test
-    void elAusenteDeUnWalkoverYLosDosSinPresentesVanAlFairPlay() {
-        Long ausente = inscripcion(partido, "VISITANTE");
-        Long otro = escenario.partido(torneo, 1, 2);
-        abrirLaVentana(partido, "LOCAL");
-        abrirLaVentana(otro);
-        cerrarLaVentana();
-
-        assertThat(ausenciaAutomatica.declararVencidas()).isEqualTo(2);
-
-        assertThat(eventos.stream(AusenciaDeclarada.class)).containsExactlyInAnyOrder(
-                new AusenciaDeclarada(torneo, partido, List.of(ausente)),
-                new AusenciaDeclarada(torneo, otro, List.of(inscripcion(otro, "VISITANTE"), inscripcion(otro, "LOCAL"))));
-    }
 
     @Test
     void sinPresentesPorDefectoElPartidoQuedaSinFechaYNoSeVuelveATomar() {
@@ -231,20 +158,6 @@ class AusenciaAutomaticaIntegracionTest {
         assertThat(ausenciaAutomatica.declararVencidas()).isZero();
         assertThat(eventos.stream(PartidoSinPresentes.class))
                 .containsExactly(new PartidoSinPresentes(torneo, partido));
-    }
-
-    @Test
-    void elPartidoReprogramadoSeVuelveAProgramarYSigueAbiertoAPronosticos() {
-        Long espectador = escenario.usuario("espectador_ausencia", "PARTICIPANTE").getId();
-        vencerLaVentana(partido);
-        ausenciaAutomatica.declararVencidas();
-        entityManager.flush();
-        entityManager.clear();
-
-        Instant nueva = Instant.now().plus(1, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS);
-        assertThat(programacionService.programar(organizador, partido, nueva).fechaProgramada()).isEqualTo(nueva);
-        assertThat(pronosticoService.pronosticar(espectador, partido, new PronosticoRequest("X")).eleccion())
-                .isEqualTo("X");
     }
 
     @Test
@@ -276,23 +189,6 @@ class AusenciaAutomaticaIntegracionTest {
                                 Lado.LOCAL), tuple("OBJETADO", nombre(partido, "VISITANTE"), Lado.VISITANTE));
     }
 
-    @Test
-    void delPartidoSinPresentesSeAvisaALosCapitanesYAlOrganizadorConElEnlaceParaReprogramar() {
-        vencerLaVentana(partido);
-        ausenciaAutomatica.declararVencidas();
-        entityManager.flush();
-
-        avisoAusencia.avisar(new PartidoSinPresentes(torneo, partido));
-
-        for (String email : List.of(email(partido, "LOCAL"), email(partido, "VISITANTE"))) {
-            verify(emailService).enviarAviso(eq(email), eq("Partido sin presentes en Copa Ausencia"),
-                    contains("queda sin fecha"));
-        }
-        verify(emailService).enviarAviso(eq("org_ausencia@example.com"), eq("Partido sin presentes en Copa Ausencia"),
-                contains("ponerle una fecha nueva: http://localhost:5173/partidos/" + partido));
-        verifyNoMoreInteractions(emailService);
-    }
-
     // --- sin presentes: descalificar a los dos y pase directo ------------------------------
 
     @Test
@@ -316,48 +212,6 @@ class AusenciaAutomaticaIntegracionTest {
         assertThat(criterios(partido)).containsExactly("DESCALIFICAR_AMBOS");
         assertThat(eventos.stream(PartidoSinPresentes.class))
                 .containsExactly(new PartidoSinPresentes(torneo, partido));
-    }
-
-    @Test
-    void enLaFinalNoSeDescalificaALosDosSinoQueSeReprograma() {
-        Long laFinal = llegarALaFinal();
-        descalificarAmbos();
-        vencerLaVentana(laFinal);
-
-        ausenciaAutomatica.declararVencidas();
-
-        assertThat(ver(laFinal)).extracting(PartidoDetalle::estado, PartidoDetalle::fechaProgramada)
-                .containsExactly(EstadoPartido.PROGRAMADO, null);
-        assertThat(criterios(laFinal)).containsExactly("REPROGRAMAR");
-    }
-
-    @Test
-    void siElPartidoHermanoYaTerminoSinGanadorSeReprogramaYSuGanadorPasaDirectoComoCampeon() {
-        descalificarAmbos();
-        vencerLaVentana(partido);
-        ausenciaAutomatica.declararVencidas();
-        Long hermano = escenario.partido(torneo, 1, 2);
-        vencerLaVentana(hermano);
-
-        ausenciaAutomatica.declararVencidas();
-
-        assertThat(ver(hermano)).extracting(PartidoDetalle::estado, PartidoDetalle::fechaProgramada)
-                .containsExactly(EstadoPartido.PROGRAMADO, null);
-        assertThat(criterios(hermano)).containsExactly("REPROGRAMAR");
-
-        // se juega en la fecha nueva: el ganador llega a la final y pasa directo
-        Long campeon = inscripcion(hermano, "LOCAL");
-        resultadoService.cargar(escenario.jugador(hermano, "LOCAL"), hermano, new ResultadoRequest(1, 0, null, null));
-        resultadoService.aceptar(escenario.jugador(hermano, "VISITANTE"), hermano);
-
-        PartidoDetalle laFinal = ver(escenario.partido(torneo, 2, 1));
-        assertThat(laFinal.estado()).isEqualTo(EstadoPartido.CONFIRMADO);
-        assertThat(laFinal.local()).isNull();
-        assertThat(laFinal.visitante()).extracting(LadoBracket::inscripcionId, LadoBracket::ganador)
-                .containsExactly(campeon, true);
-        assertThat(jdbc.queryForObject("SELECT estado FROM torneo WHERE id = ?", String.class, torneo))
-                .isEqualTo("FINALIZADO");
-        assertThat(posicion(campeon)).isEqualTo(1);
     }
 
     @Test
@@ -391,59 +245,6 @@ class AusenciaAutomaticaIntegracionTest {
                 .containsExactly(Map.of("sistema", true, "lado", "VISITANTE", "inscripcion", ganador));
     }
 
-    @Test
-    void elGanadorQueYaEsperabaPasaDirectoEnCuantoDescalificanALosDosDelOtroCruce() {
-        Long hermano = escenario.partido(torneo, 1, 2);
-        Long campeon = inscripcion(hermano, "LOCAL");
-        resultadoService.cargar(escenario.jugador(hermano, "LOCAL"), hermano, new ResultadoRequest(1, 0, null, null));
-        resultadoService.aceptar(escenario.jugador(hermano, "VISITANTE"), hermano);
-        descalificarAmbos();
-        vencerLaVentana(partido);
-        Long descalificadoLocal = inscripcion(partido, "LOCAL");
-
-        assertThat(ausenciaAutomatica.declararVencidas()).isEqualTo(1);
-
-        Long laFinal = escenario.partido(torneo, 2, 1);
-        assertThat(ver(laFinal).estado()).isEqualTo(EstadoPartido.CONFIRMADO);
-        assertThat(ver(laFinal).visitante()).extracting(LadoBracket::inscripcionId, LadoBracket::ganador)
-                .containsExactly(campeon, true);
-        assertThat(jdbc.queryForObject("SELECT estado FROM torneo WHERE id = ?", String.class, torneo))
-                .isEqualTo("FINALIZADO");
-        // los descalificados quedan como cualquier perdedor de la primera ronda de dos: 2^(2 - 1) + 1
-        assertThat(posicion(campeon)).isEqualTo(1);
-        assertThat(posicion(descalificadoLocal)).isEqualTo(3);
-        assertThat(posicion(inscripcion(partido, "VISITANTE"))).isEqualTo(3);
-        assertThat(eventos.stream(PaseDirecto.class)).containsExactly(new PaseDirecto(torneo, laFinal, campeon));
-    }
-
-    @Test
-    void delDescalificarALosDosYDelPaseDirectoSeAvisa() {
-        Long hermano = escenario.partido(torneo, 1, 2);
-        Long campeon = escenario.jugador(hermano, "LOCAL");
-        resultadoService.cargar(campeon, hermano, new ResultadoRequest(1, 0, null, null));
-        resultadoService.aceptar(escenario.jugador(hermano, "VISITANTE"), hermano);
-        descalificarAmbos();
-        vencerLaVentana(partido);
-        ausenciaAutomatica.declararVencidas();
-        entityManager.flush();
-
-        avisoAusencia.avisar(new PartidoSinPresentes(torneo, partido));
-        for (String email : List.of(email(partido, "LOCAL"), email(partido, "VISITANTE"), "org_ausencia@example.com")) {
-            verify(emailService).enviarAviso(eq(email), eq("Partido sin presentes en Copa Ausencia"),
-                    contains("Quedan descalificados los dos"));
-        }
-        verifyNoMoreInteractions(emailService);
-
-        Long laFinal = escenario.partido(torneo, 2, 1);
-        avisoAusencia.avisar(new PaseDirecto(torneo, laFinal, inscripcion(laFinal, "VISITANTE")));
-        String pasa = nombre(hermano, "LOCAL");
-        verify(emailService).enviarAviso(eq(email(hermano, "LOCAL")), eq("Pase directo en Copa Ausencia"),
-                contains(pasa + " pasa de ronda sin jugar"));
-        verify(emailService).enviarAviso(eq("org_ausencia@example.com"), eq("Pase directo en Copa Ausencia"),
-                contains(pasa + " pasa de ronda sin jugar"));
-        verifyNoMoreInteractions(emailService);
-    }
-
     // --- lo que la tarea saltea ------------------------------------------------------
 
     @Test
@@ -462,30 +263,6 @@ class AusenciaAutomaticaIntegracionTest {
         assertThat(ver(partido).estado()).isEqualTo(EstadoPartido.EN_JUEGO);
         assertThat(ver(conResultado).estado()).isEqualTo(EstadoPartido.RESULTADO_CARGADO);
         assertThat(ver(sinRival).estado()).isEqualTo(EstadoPartido.PROGRAMADO);
-    }
-
-    @Test
-    void sinFechaOConLaVentanaCerradaHaceMenosQueLaToleranciaNoHayAusencia() {
-        Long sinFecha = escenario.partido(torneo, 1, 2);
-        jdbc.update("UPDATE partido SET fecha_programada = NULL WHERE id = ?", sinFecha);
-        torneoService.configurarCheckin(organizador, torneo, new CheckinTorneoRequest(30, 20));
-        // cierra 10 minutos antes del partido: cerró hace 1 minuto, dentro de los 2 de tolerancia
-        programacionService.programar(organizador, partido, Instant.now().plus(9, ChronoUnit.MINUTES));
-        entityManager.flush();
-
-        assertThat(ausenciaAutomatica.declararVencidas()).isZero();
-
-        assertThat(ver(partido).estado()).isEqualTo(EstadoPartido.PROGRAMADO);
-        assertThat(ver(sinFecha).fechaProgramada()).isNull();
-    }
-
-    @Test
-    void enUnTorneoSinCheckinConfiguradoNoHayAusencias() {
-        jdbc.update("UPDATE partido SET fecha_programada = now() - interval '1 hour' WHERE id = ?", partido);
-        entityManager.clear();
-
-        assertThat(ausenciaAutomatica.declararVencidas()).isZero();
-        assertThat(ver(partido).estado()).isEqualTo(EstadoPartido.PROGRAMADO);
     }
 
     private void descalificarAmbos() {
@@ -523,16 +300,6 @@ class AusenciaAutomaticaIntegracionTest {
         entityManager.clear();
     }
 
-    /** Las semifinales con resultado aceptado: la final queda con los dos lados. */
-    private Long llegarALaFinal() {
-        for (int posicion = 1; posicion <= 2; posicion++) {
-            Long semi = escenario.partido(torneo, 1, posicion);
-            resultadoService.cargar(escenario.jugador(semi, "LOCAL"), semi, new ResultadoRequest(2, 0, null, null));
-            resultadoService.aceptar(escenario.jugador(semi, "VISITANTE"), semi);
-        }
-        return escenario.partido(torneo, 2, 1);
-    }
-
     private PartidoDetalle ver(Long partido) {
         entityManager.flush();
         entityManager.clear();
@@ -548,10 +315,6 @@ class AusenciaAutomaticaIntegracionTest {
     private String email(Long partido, String lado) {
         return jdbc.queryForObject("SELECT email FROM usuario WHERE id = ?", String.class,
                 escenario.jugador(partido, lado));
-    }
-
-    private Integer posicion(Long inscripcion) {
-        return jdbc.queryForObject("SELECT posicion FROM inscripcion WHERE id = ?", Integer.class, inscripcion);
     }
 
     private Integer puntos(Long usuario, Long partido) {
