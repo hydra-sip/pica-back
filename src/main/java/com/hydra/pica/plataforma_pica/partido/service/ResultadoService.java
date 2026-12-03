@@ -16,6 +16,7 @@ import com.hydra.pica.plataforma_pica.control.domain.AccionAuditoria;
 import com.hydra.pica.plataforma_pica.control.domain.Auditoria;
 import com.hydra.pica.plataforma_pica.control.domain.EntidadAuditoria;
 import com.hydra.pica.plataforma_pica.control.repository.AuditoriaRepository;
+import com.hydra.pica.plataforma_pica.partido.domain.DefinicionEmpate;
 import com.hydra.pica.plataforma_pica.partido.domain.EstadoPartido;
 import com.hydra.pica.plataforma_pica.partido.domain.FasePartido;
 import com.hydra.pica.plataforma_pica.partido.domain.Juega;
@@ -45,8 +46,9 @@ import org.springframework.transaction.annotation.Transactional;
  * <li>Lo carga el capitán de uno de los dos lados: el jugador inscripto o el capitán del equipo.</li>
  * <li>Solo con el partido en juego: el torneo en curso, los dos rivales definidos y el resultado sin cargar. El
  * check-in (HU-308) no es requisito: PROGRAMADO también cuenta como en juego.</li>
- * <li>En la llave un empate se define por penales, y los penales no pueden empatar. En la fase de grupos (CR-02) se
- * puede empatar y no hay penales.</li>
+ * <li>El empate depende de la disciplina ({@link DefinicionEmpate}, PICA-495): en tenis, pádel, vóley y básquet no hay;
+ * en el resto, en la llave se define por penales o por desempate, que no pueden empatar, y en la fase de grupos (CR-02)
+ * se puede empatar.</li>
  * <li>El partido queda RESULTADO_CARGADO y el rival tiene {@code app.partidos.plazo-objecion} para aceptarlo u
  * objetarlo.</li>
  * <li>Lo acepta el capitán del otro lado, el que no lo cargó. Si nadie lo objeta (HU-302) en el plazo, se confirma
@@ -194,45 +196,59 @@ public class ResultadoService {
                 request.penalesLocal(), request.penalesVisitante()));
     }
 
-    /** En la fase de grupos (CR-02) se puede empatar y no hay penales; en la llave y en los desempates, sí. */
+    /**
+     * Según la disciplina (PICA-495): sin empate (tenis, pádel, vóley, básquet) no se puede empatar nunca; si no, en la
+     * fase de grupos (CR-02) se puede empatar y no hay definición, y en la llave y en los desempates un empate se
+     * define por penales (fútbol) o por desempate (el resto), que no pueden empatar.
+     */
     static List<ErrorCampo> erroresDelMarcador(Partido partido, Integer puntajeLocal, Integer puntajeVisitante,
                                                Integer penalesLocal, Integer penalesVisitante) {
         List<ErrorCampo> errores = new ArrayList<>();
-        if (partido.getFase() == FasePartido.GRUPOS) {
-            if (penalesLocal != null) {
-                errores.add(new ErrorCampo("penalesLocal", ErrorCampo.Codigo.VALOR_INVALIDO,
-                        "En la fase de grupos no hay penales: el partido puede terminar empatado"));
+        DefinicionEmpate definicion = DefinicionEmpate.de(partido.getTorneo().getDisciplina());
+        boolean empate = puntajeLocal.equals(puntajeVisitante);
+        if (definicion == DefinicionEmpate.SIN_EMPATE) {
+            if (empate) {
+                errores.add(new ErrorCampo("puntajeVisitante", ErrorCampo.Codigo.VALOR_INVALIDO,
+                        "En " + partido.getTorneo().getDisciplina()
+                                + " no hay empate: el resultado tiene que tener un ganador"));
             }
-            if (penalesVisitante != null) {
-                errores.add(new ErrorCampo("penalesVisitante", ErrorCampo.Codigo.VALOR_INVALIDO,
-                        "En la fase de grupos no hay penales: el partido puede terminar empatado"));
-            }
+            sinDefinicion(errores, penalesLocal, penalesVisitante,
+                    "En " + partido.getTorneo().getDisciplina() + " no hay penales ni desempate");
             return errores;
         }
-        if (puntajeLocal.equals(puntajeVisitante)) {
+        if (partido.getFase() == FasePartido.GRUPOS) {
+            sinDefinicion(errores, penalesLocal, penalesVisitante,
+                    "En la fase de grupos no hay " + definicion.nombre() + ": el partido puede terminar empatado");
+            return errores;
+        }
+        if (empate) {
+            String porQue = "Con empate, el partido se define por " + definicion.nombre();
             if (penalesLocal == null) {
-                errores.add(new ErrorCampo("penalesLocal", ErrorCampo.Codigo.REQUERIDO,
-                        "Con empate, el partido se define por penales"));
+                errores.add(new ErrorCampo("penalesLocal", ErrorCampo.Codigo.REQUERIDO, porQue));
             }
             if (penalesVisitante == null) {
-                errores.add(new ErrorCampo("penalesVisitante", ErrorCampo.Codigo.REQUERIDO,
-                        "Con empate, el partido se define por penales"));
+                errores.add(new ErrorCampo("penalesVisitante", ErrorCampo.Codigo.REQUERIDO, porQue));
             }
             if (errores.isEmpty() && penalesLocal.equals(penalesVisitante)) {
                 errores.add(new ErrorCampo("penalesVisitante", ErrorCampo.Codigo.VALOR_INVALIDO,
-                        "Los penales tienen que definir un ganador"));
+                        definicion == DefinicionEmpate.PENALES ? "Los penales tienen que definir un ganador"
+                                : "El desempate tiene que definir un ganador"));
             }
         } else {
-            if (penalesLocal != null) {
-                errores.add(new ErrorCampo("penalesLocal", ErrorCampo.Codigo.VALOR_INVALIDO,
-                        "Solo hay penales si el marcador termina empatado"));
-            }
-            if (penalesVisitante != null) {
-                errores.add(new ErrorCampo("penalesVisitante", ErrorCampo.Codigo.VALOR_INVALIDO,
-                        "Solo hay penales si el marcador termina empatado"));
-            }
+            sinDefinicion(errores, penalesLocal, penalesVisitante,
+                    "Solo hay " + definicion.nombre() + " si el marcador termina empatado");
         }
         return errores;
+    }
+
+    private static void sinDefinicion(List<ErrorCampo> errores, Integer penalesLocal, Integer penalesVisitante,
+                                      String mensaje) {
+        if (penalesLocal != null) {
+            errores.add(new ErrorCampo("penalesLocal", ErrorCampo.Codigo.VALOR_INVALIDO, mensaje));
+        }
+        if (penalesVisitante != null) {
+            errores.add(new ErrorCampo("penalesVisitante", ErrorCampo.Codigo.VALOR_INVALIDO, mensaje));
+        }
     }
 
     /**
