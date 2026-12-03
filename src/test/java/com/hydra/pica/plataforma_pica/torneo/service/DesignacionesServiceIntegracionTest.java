@@ -2,6 +2,7 @@ package com.hydra.pica.plataforma_pica.torneo.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
@@ -13,6 +14,8 @@ import java.util.Set;
 import com.hydra.pica.plataforma_pica.TestcontainersConfiguration;
 import com.hydra.pica.plataforma_pica.common.email.EmailService;
 import com.hydra.pica.plataforma_pica.common.error.CodigoError;
+import com.hydra.pica.plataforma_pica.realtime.listener.RealtimeEventListener;
+import com.hydra.pica.plataforma_pica.realtime.service.RealtimeNotifier;
 import com.hydra.pica.plataforma_pica.torneo.domain.EstadoDesignacion;
 import com.hydra.pica.plataforma_pica.torneo.domain.PermisoArbitro;
 import com.hydra.pica.plataforma_pica.torneo.dto.ArbitroDetalle;
@@ -40,16 +43,21 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.context.event.ApplicationEvents;
+import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Aceptar y rechazar la designación (HU-807, PICA-313) contra Postgres: las pruebas de aceptación de la historia.
- * Los mails van después del commit, que en los tests no llega: el aviso se llama a mano. Cada test hace rollback.
+ * Los mails y el tiempo real van después del commit, que en los tests no llega: el aviso se llama a mano. Cada test
+ * hace rollback.
  */
 @SpringBootTest
 @ActiveProfiles("dev")
 @Import(TestcontainersConfiguration.class)
 @Transactional
+@RecordApplicationEvents
 class DesignacionesServiceIntegracionTest {
 
     private static final Set<PermisoArbitro> LOS_DOS =
@@ -68,7 +76,11 @@ class DesignacionesServiceIntegracionTest {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private EntityManager entityManager;
 
+    @Autowired private RealtimeEventListener tiempoReal;
+    @Autowired private ApplicationEvents eventos;
+
     @MockitoBean private EmailService emailService;
+    @MockitoSpyBean private RealtimeNotifier notifier;
 
     private Long organizador;
     private Long torneo;
@@ -164,6 +176,29 @@ class DesignacionesServiceIntegracionTest {
     }
 
     @Test
+    void alResponderLaConsolaSeEnteraPorElTopicoDelTorneo() {
+        // PICA-490: la consola del organizador vuelve a pedir los árbitros y ve si ya puede sortear
+        designacionesService.aceptar(arbitro.getId(), torneo, true);
+
+        DesignacionRespondida evento = unico(eventos.stream(DesignacionRespondida.class).toList());
+        assertThat(evento).isEqualTo(new DesignacionRespondida(torneo, arbitro.getId(), EstadoDesignacion.ACEPTADO));
+        tiempoReal.onDesignacionRespondida(evento);
+        verify(notifier).publicarTorneo(eq(torneo), argThat(m -> "DESIGNACION_RESPONDIDA".equals(m.tipo())));
+        assertThat(arbitrosService.listar(organizador, torneo)).extracting(ArbitroDetalle::estado)
+                .containsExactly(EstadoDesignacion.ACEPTADO);
+    }
+
+    @Test
+    void alRechazarTambienSeEntera() {
+        designacionesService.rechazar(arbitro.getId(), torneo, "Viajo");
+
+        DesignacionRespondida evento = unico(eventos.stream(DesignacionRespondida.class).toList());
+        assertThat(evento.estado()).isEqualTo(EstadoDesignacion.RECHAZADO);
+        tiempoReal.onDesignacionRespondida(evento);
+        verify(notifier).publicarTorneo(eq(torneo), argThat(m -> "DESIGNACION_RESPONDIDA".equals(m.tipo())));
+    }
+
+    @Test
     void unaDesignacionSeRespondeUnaSolaVez() {
         designacionesService.aceptar(arbitro.getId(), torneo, true);
 
@@ -250,5 +285,10 @@ class DesignacionesServiceIntegracionTest {
         asignacion.setAsignadoEn(Instant.now());
         usuarioRolRepository.save(asignacion);
         return usuario;
+    }
+
+    private static DesignacionRespondida unico(java.util.List<DesignacionRespondida> publicados) {
+        assertThat(publicados).hasSize(1);
+        return publicados.getFirst();
     }
 }

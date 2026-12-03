@@ -100,6 +100,7 @@ Notifica eventos que alteran el desarrollo de un torneo (bracket, estado y pozo 
 - `ESTADO_CAMBIADO`: Cambió el estado del torneo (ej. `INSCRIPCION_CERRADA` $\to$ `EN_CURSO` $\to$ `FINALIZADO`).
 - `TORNEO_REPROGRAMADO`: El organizador cambió las fechas (CR-01): la ficha y la consola vuelven a pedir el torneo y el historial (`GET /torneos/{id}/reprogramaciones`). Si además cambió el estado (en curso → inscripción cerrada), llega también `ESTADO_CAMBIADO`.
 - `INSCRIPCION_REINTEGRADA`: Un inscripto se bajó por la nueva fecha (CR-01-3): se liberó un lugar y trae el `pozo` recalculado. La ficha y la consola vuelven a pedir el torneo, las inscripciones y el historial.
+- `DESIGNACION_RESPONDIDA`: Un árbitro aceptó o rechazó la designación (PICA-490). No trae quién ni qué respondió: la consola vuelve a pedir `GET /torneos/{id}/arbitros`, que dice si ya hay uno aceptado para sortear.
 - `POZO_ACTUALIZADO`: Se incrementó el pozo del torneo tras la venta de números de una rifa asociada.
 - `SYNC`: Snapshot completo enviado a un cliente que se reconecta.
 

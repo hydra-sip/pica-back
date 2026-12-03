@@ -26,6 +26,7 @@ import com.hydra.pica.plataforma_pica.rifa.repository.RifaRepository;
 import com.hydra.pica.plataforma_pica.torneo.domain.EstadoTorneo;
 import com.hydra.pica.plataforma_pica.torneo.domain.Torneo;
 
+import com.hydra.pica.plataforma_pica.torneo.event.DesignacionRespondida;
 import com.hydra.pica.plataforma_pica.torneo.event.ReprogramacionRechazada;
 import com.hydra.pica.plataforma_pica.torneo.event.TorneoEstadoCambiado;
 import com.hydra.pica.plataforma_pica.torneo.event.TorneoReprogramado;
@@ -153,6 +154,29 @@ public class RealtimeEventListener {
                 false,
                 obtenerBracket(evento.torneoId()),
                 pozoTorneoService.calcularPozo(evento.torneoId())
+        );
+
+        realtimeNotifier.publicarTorneo(evento.torneoId(), mensaje);
+    }
+
+    /**
+     * El árbitro aceptó o rechazó la designación (PICA-490): la consola vuelve a pedir los árbitros, así el organizador
+     * ve si ya puede sortear sin recargar. No dice quién ni qué respondió: eso lo trae {@code GET /torneos/{id}/arbitros}.
+     */
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void onDesignacionRespondida(DesignacionRespondida evento) {
+        log.info("El árbitro {} respondió la designación del torneo {}: {}", evento.usuarioId(), evento.torneoId(),
+                evento.estado());
+
+        EventoTorneoMessage mensaje = new EventoTorneoMessage(
+                "DESIGNACION_RESPONDIDA",
+                evento.torneoId(),
+                obtenerEstadoTorneo(evento.torneoId()),
+                null,
+                null,
+                false,
+                null,
+                null
         );
 
         realtimeNotifier.publicarTorneo(evento.torneoId(), mensaje);

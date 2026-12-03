@@ -18,8 +18,10 @@ import com.hydra.pica.plataforma_pica.rifa.domain.Rifa;
 import com.hydra.pica.plataforma_pica.rifa.event.NumerosVendidos;
 import com.hydra.pica.plataforma_pica.rifa.repository.NumeroRepository;
 import com.hydra.pica.plataforma_pica.rifa.repository.RifaRepository;
+import com.hydra.pica.plataforma_pica.torneo.domain.EstadoDesignacion;
 import com.hydra.pica.plataforma_pica.torneo.domain.EstadoTorneo;
 import com.hydra.pica.plataforma_pica.torneo.domain.Torneo;
+import com.hydra.pica.plataforma_pica.torneo.event.DesignacionRespondida;
 import com.hydra.pica.plataforma_pica.torneo.event.ReprogramacionRechazada;
 import com.hydra.pica.plataforma_pica.torneo.event.TorneoEstadoCambiado;
 import com.hydra.pica.plataforma_pica.torneo.repository.TorneoRepository;
@@ -28,6 +30,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -36,6 +40,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -121,6 +126,28 @@ class RealtimeEventListenerTest {
         assertThat(msg.tipo()).isEqualTo("ESTADO_CAMBIADO");
         assertThat(msg.estado()).isEqualTo(EstadoTorneo.EN_CURSO);
         assertThat(msg.torneoFinalizado()).isFalse();
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = EstadoDesignacion.class, names = {"ACEPTADO", "RECHAZADO"})
+    @DisplayName("El árbitro que responde la designación (PICA-490) publica DESIGNACION_RESPONDIDA, sin decir quién ni qué")
+    void designacionRespondidaPublicaEnTopic(EstadoDesignacion respuesta) {
+        torneo.setEstado(EstadoTorneo.INSCRIPCION_CERRADA);
+        when(torneoRepository.findById(1L)).thenReturn(Optional.of(torneo));
+
+        listener.onDesignacionRespondida(new DesignacionRespondida(1L, 11L, respuesta));
+
+        ArgumentCaptor<EventoTorneoMessage> captor = ArgumentCaptor.forClass(EventoTorneoMessage.class);
+        verify(realtimeNotifier).publicarTorneo(eq(1L), captor.capture());
+        EventoTorneoMessage msg = captor.getValue();
+        assertThat(msg.tipo()).isEqualTo("DESIGNACION_RESPONDIDA");
+        assertThat(msg.torneoId()).isEqualTo(1L);
+        assertThat(msg.estado()).isEqualTo(EstadoTorneo.INSCRIPCION_CERRADA);
+        assertThat(msg.partidoId()).isNull();
+        assertThat(msg.ganadorId()).isNull();
+        assertThat(msg.bracket()).isNull();
+        assertThat(msg.pozo()).isNull();
+        verifyNoInteractions(bracketService, pozoTorneoService);
     }
 
     @Test
