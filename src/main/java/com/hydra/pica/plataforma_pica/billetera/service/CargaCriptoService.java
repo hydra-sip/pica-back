@@ -22,6 +22,7 @@ import com.hydra.pica.plataforma_pica.control.domain.AccionAuditoria;
 import com.hydra.pica.plataforma_pica.control.domain.EntidadAuditoria;
 import com.hydra.pica.plataforma_pica.control.service.AuditoriaService;
 import com.hydra.pica.plataforma_pica.user.repository.UsuarioRepository;
+import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
 import org.hibernate.Hibernate;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -50,6 +51,7 @@ public class CargaCriptoService {
     private final CargaService cargaService;
     private final TransactionTemplate enTransaccion;
     private final AuditoriaService auditoriaService;
+    private final EntityManager entityManager;
 
     @Transactional
     public CargaCripto iniciar(Long usuarioId, BigDecimal monto) {
@@ -73,6 +75,11 @@ public class CargaCriptoService {
                     yaAcreditada(cargaCriptoRepository.findById(carga.getId()).orElseThrow(), hashNormalizado));
         }
         if (cargaCriptoRepository.existsByHash(hashNormalizado)) {
+            // otra confirmación de esta misma carga (un doble clic, un reintento) la acreditó recién con este hash:
+            // es la misma respuesta que un reintento (PICA-492). Si el hash lo usó otra carga, no se acredita
+            if (cargaCriptoRepository.existsByIdAndHash(carga.getId(), hashNormalizado)) {
+                return enTransaccion.execute(estado -> yaAcreditada(bloqueadaYLeida(carga.getId()), hashNormalizado));
+            }
             throw yaUsada(carga, hashNormalizado);
         }
 
@@ -150,8 +157,19 @@ public class CargaCriptoService {
         return new ApiException(HttpStatus.BAD_REQUEST, codigo, motivo);
     }
 
-    private Movimiento acreditar(Long cargaId, Long usuarioId, String hash, CargaRegistrada pago) {
+    /**
+     * La carga bloqueada y leída de nuevo de la base. Con open-in-view la que se leyó al empezar la petición queda en
+     * el contexto de persistencia con el estado de entonces, y la consulta la devolvería así: no se vería que otra
+     * confirmación la acreditó mientras tanto (PICA-492).
+     */
+    private CargaCripto bloqueadaYLeida(Long cargaId) {
         CargaCripto carga = cargaCriptoRepository.findConBloqueoPorId(cargaId).orElseThrow();
+        entityManager.refresh(carga);
+        return carga;
+    }
+
+    private Movimiento acreditar(Long cargaId, Long usuarioId, String hash, CargaRegistrada pago) {
+        CargaCripto carga = bloqueadaYLeida(cargaId);
         // otra confirmación la pudo acreditar mientras se consultaba la red
         if (carga.getEstado() == EstadoCargaCripto.ACREDITADA) {
             return yaAcreditada(carga, hash);

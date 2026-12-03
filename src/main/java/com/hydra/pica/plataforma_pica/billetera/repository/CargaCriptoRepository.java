@@ -20,6 +20,9 @@ public interface CargaCriptoRepository extends JpaRepository<CargaCripto, Long> 
 
     boolean existsByHash(String hash);
 
+    /** Si esta carga es la que se acreditó con ese hash (PICA-492). */
+    boolean existsByIdAndHash(Long id, String hash);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT c FROM CargaCripto c WHERE c.id = :id")
     Optional<CargaCripto> findConBloqueoPorId(@Param("id") Long id);
