@@ -4,10 +4,12 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import com.hydra.pica.plataforma_pica.common.error.CodigoError;
 import com.hydra.pica.plataforma_pica.common.error.ConflictoException;
 import com.hydra.pica.plataforma_pica.common.error.NoEncontradoException;
+import com.hydra.pica.plataforma_pica.partido.repository.PartidoRepository;
 import com.hydra.pica.plataforma_pica.torneo.domain.ArbitroDesignado;
 import com.hydra.pica.plataforma_pica.torneo.domain.ArbitroDesignadoId;
 import com.hydra.pica.plataforma_pica.torneo.domain.EstadoDesignacion;
@@ -27,7 +29,8 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Lo que hace el árbitro con sus designaciones (HU-807, PICA-313): las ve y acepta o rechaza las pendientes. Hasta
  * que acepta no arbitra nada ({@link Arbitraje}); si rechaza, el organizador lo ve en el paso 2 y le llega un mail, y
- * vuelve al organizador el honorario que le había depositado (HU-604). Cada designación trae ese honorario.
+ * vuelve al organizador el honorario que le había depositado (HU-604). Cada designación trae ese honorario y, si
+ * puede resolver objeciones, cuántas esperan su laudo (PICA-491).
  */
 @Service
 @RequiredArgsConstructor
@@ -44,15 +47,33 @@ public class DesignacionesService {
     private final TorneoRepository torneoRepository;
     private final UsuarioRolRepository usuarioRolRepository;
     private final HonorariosService honorariosService;
+    private final PartidoRepository partidoRepository;
     private final ApplicationEventPublisher eventos;
 
     @Transactional(readOnly = true)
     public List<MiDesignacion> mias(Long usuarioId) {
         Map<Long, HonorarioDesignacion> honorarios = honorariosService.delArbitro(usuarioId);
-        return arbitroRepository.delArbitro(usuarioId).stream()
-                .map(d -> MiDesignacion.de(d, honorarios.get(d.getId().getTorneoId())))
+        List<ArbitroDesignado> designaciones = arbitroRepository.delArbitro(usuarioId);
+        Map<Long, Long> objetados = objetados(designaciones);
+        return designaciones.stream()
+                .map(d -> MiDesignacion.de(d, honorarios.get(d.getId().getTorneoId()),
+                        objetados.getOrDefault(d.getId().getTorneoId(), 0L)))
                 .sorted(PENDIENTES_PRIMERO)
                 .toList();
+    }
+
+    /** Por torneo, los partidos objetados: solo donde aceptó con permiso para resolver objeciones. */
+    private Map<Long, Long> objetados(List<ArbitroDesignado> designaciones) {
+        List<Long> torneos = designaciones.stream()
+                .filter(d -> d.getEstado() == EstadoDesignacion.ACEPTADO && d.isResuelveObjeciones())
+                .map(d -> d.getId().getTorneoId())
+                .toList();
+        if (torneos.isEmpty()) {
+            return Map.of();
+        }
+        return partidoRepository.objetados(torneos).stream()
+                .collect(Collectors.toMap(PartidoRepository.ObjetadosDelTorneo::getTorneoId,
+                        PartidoRepository.ObjetadosDelTorneo::getCantidad));
     }
 
     /** 409 COMPROMISO_NO_ACEPTADO sin el código de imparcialidad firmado. */
@@ -108,7 +129,8 @@ public class DesignacionesService {
         eventos.publishEvent(new DesignacionRespondida(designacion.getId().getTorneoId(),
                 designacion.getId().getUsuarioId(), designacion.getEstado()));
         return MiDesignacion.de(designacion, honorariosService.delArbitro(designacion.getId().getUsuarioId())
-                .get(designacion.getId().getTorneoId()));
+                .get(designacion.getId().getTorneoId()), objetados(List.of(designacion))
+                .getOrDefault(designacion.getId().getTorneoId(), 0L));
     }
 
     private static NoEncontradoException noDesignado(Long usuarioId, Long torneoId) {

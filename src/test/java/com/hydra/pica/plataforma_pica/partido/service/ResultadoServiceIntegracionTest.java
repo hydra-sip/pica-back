@@ -4,11 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.assertj.core.api.Assertions.within;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.contains;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoMoreInteractions;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -68,7 +63,6 @@ class ResultadoServiceIntegracionTest {
     @Autowired private PartidoService partidoService;
     @Autowired private EvidenciaService evidenciaService;
     @Autowired private ConfirmacionAutomatica confirmacionAutomatica;
-    @Autowired private AvisoObjecion avisoObjecion;
     @Autowired private LaudoService laudoService;
     @MockitoBean private EmailService emailService;
     @Autowired private ApplicationEvents eventos;
@@ -383,25 +377,7 @@ class ResultadoServiceIntegracionTest {
                 .extracting("codigo").isEqualTo(CodigoError.PLAZO_OBJECION_VENCIDO);
     }
 
-    @Test
-    void laObjecionSeAvisaAlOrganizadorYALosArbitrosQueLaPuedenResolver() {
-        resultadoService.cargar(local, partido, resultado(2, 0));
-        evidenciaService.subir(visitante, partido, JPG, URL);
-        resultadoService.objetar(visitante, partido, objecion(0, 1, null, null));
-        entityManager.flush();
-        ResultadoObjetado evento = new ResultadoObjetado(torneo, partido);
-
-        avisoObjecion.avisar(evento);
-        verify(emailService).enviarAviso(eq("org_resultado@example.com"), eq("Resultado objetado en Copa Ajedrez"),
-                contains("Motivo: Terminó 1-1"));
-        verifyNoMoreInteractions(emailService);
-
-        jdbc.update("UPDATE torneo_arbitro SET estado = 'ACEPTADO', resuelve_objeciones = true WHERE torneo_id = ?",
-                torneo);
-        entityManager.clear();
-        avisoObjecion.avisar(evento);
-        verify(emailService).enviarAviso(eq("juez_resultado@example.com"), any(), contains("/partidos/" + partido));
-    }
+    // el aviso de la objeción (al organizador y a los árbitros) está en AvisoObjecionIntegracionTest (PICA-491)
 
     // --- laudo (PICA-248) -------------------------------------------------------
 

@@ -17,6 +17,20 @@ import org.springframework.data.repository.query.Param;
 
 public interface PartidoRepository extends JpaRepository<Partido, Long> {
 
+    /** Cuántos partidos esperan un laudo en cada uno de esos torneos (PICA-491); los que no tienen, no vienen. */
+    @Query("""
+            select p.torneo.id as torneoId, count(p) as cantidad from Partido p
+            where p.estado = com.hydra.pica.plataforma_pica.partido.domain.EstadoPartido.OBJETADO
+              and p.torneo.id in :torneos
+            group by p.torneo.id""")
+    List<ObjetadosDelTorneo> objetados(@Param("torneos") Collection<Long> torneos);
+
+    interface ObjetadosDelTorneo {
+        Long getTorneoId();
+
+        long getCantidad();
+    }
+
     /** Si tiene algún partido del torneo asignado, jugado o no: la FK no deja quitarlo (PICA-237). */
     boolean existsByTorneoIdAndArbitroId(Long torneoId, Long arbitroId);
 

@@ -1,9 +1,11 @@
 package com.hydra.pica.plataforma_pica.partido.service;
 
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.Map;
 import java.util.Set;
-
-import com.hydra.pica.plataforma_pica.common.email.EmailService;
+import com.hydra.pica.plataforma_pica.notificacion.domain.TipoNotificacion;
+import com.hydra.pica.plataforma_pica.notificacion.service.NotificacionService;
 import com.hydra.pica.plataforma_pica.partido.domain.Objecion;
 import com.hydra.pica.plataforma_pica.partido.domain.Partido;
 import com.hydra.pica.plataforma_pica.partido.dto.LadoBracket;
@@ -13,9 +15,6 @@ import com.hydra.pica.plataforma_pica.partido.repository.ObjecionRepository;
 import com.hydra.pica.plataforma_pica.torneo.domain.ArbitroDesignado;
 import com.hydra.pica.plataforma_pica.torneo.domain.EstadoDesignacion;
 import com.hydra.pica.plataforma_pica.torneo.repository.ArbitroDesignadoRepository;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,30 +22,27 @@ import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
 /**
- * Avisa por mail de una objeción (HU-302) al organizador y a los árbitros que aceptaron la designación con permiso
- * para resolver objeciones. Va después del commit: si el aviso falla, la objeción queda igual.
+ * Avisa de una objeción (HU-302) al organizador y a los árbitros que aceptaron la designación con permiso para
+ * resolver objeciones. Va por el centro de notificaciones (PICA-491): queda en la campana, llega en vivo y por mail,
+ * con el enlace a las objeciones del torneo, donde se lauda. Va después del commit: si el aviso falla, la objeción
+ * queda igual.
  */
 @Component
 public class AvisoObjecion {
 
-    private static final Logger log = LoggerFactory.getLogger(AvisoObjecion.class);
-
     private final ObjecionRepository objecionRepository;
     private final ArbitroDesignadoRepository arbitroDesignadoRepository;
     private final PartidoService partidoService;
-    private final EmailService emailService;
-    private final String webUrl;
+    private final NotificacionService notificacionService;
 
     public AvisoObjecion(ObjecionRepository objecionRepository,
                          ArbitroDesignadoRepository arbitroDesignadoRepository,
                          PartidoService partidoService,
-                         EmailService emailService,
-                         @Value("${app.web-url:http://localhost:5173}") String webUrl) {
+                         NotificacionService notificacionService) {
         this.objecionRepository = objecionRepository;
         this.arbitroDesignadoRepository = arbitroDesignadoRepository;
         this.partidoService = partidoService;
-        this.emailService = emailService;
-        this.webUrl = webUrl;
+        this.notificacionService = notificacionService;
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
@@ -55,37 +51,36 @@ public class AvisoObjecion {
         avisar(evento);
     }
 
-    /** Sin transacción propia: los tests lo llaman dentro de la suya, que no se confirma. */
+    /** Sin transacción propia: los tests lo pueden llamar dentro de la suya. */
     void avisar(ResultadoObjetado evento) {
         Objecion objecion = objecionRepository.findById(evento.partidoId()).orElse(null);
         if (objecion == null) {
             return;
         }
         Partido partido = objecion.getPartido();
-        Set<String> destinatarios = new LinkedHashSet<>();
-        destinatarios.add(partido.getTorneo().getOrganizador().getEmail());
+        Set<Long> destinatarios = new LinkedHashSet<>();
+        destinatarios.add(partido.getTorneo().getOrganizador().getId());
         arbitroDesignadoRepository.delTorneo(evento.torneoId()).stream()
                 .filter(a -> a.getEstado() == EstadoDesignacion.ACEPTADO && a.isResuelveObjeciones())
-                .map(ArbitroDesignado::getUsuario)
-                .forEach(u -> destinatarios.add(u.getEmail()));
+                .map(a -> a.getUsuario().getId())
+                .forEach(destinatarios::add);
 
         PartidoDetalle detalle = partidoService.detalle(partido, null);
-        String asunto = "Resultado objetado en " + detalle.torneo();
-        String texto = """
-                Objetaron el resultado de %s (%s vs %s) en %s.
+        String partidoTexto = nombre(detalle.local()) + " vs " + nombre(detalle.visitante());
+        String titulo = "Objetaron " + partidoTexto + " en " + detalle.torneo();
+        String cuerpo = """
+                Objetaron el resultado de %s (%s) en %s.
 
                 Motivo: %s
 
-                Queda en suspenso hasta que lo resuelva un árbitro: %s/partidos/%d
-                """.formatted(detalle.nombreRonda(), nombre(detalle.local()), nombre(detalle.visitante()),
-                detalle.torneo(), objecion.getMotivo(), webUrl, partido.getId());
-        for (String email : destinatarios) {
-            try {
-                emailService.enviarAviso(email, asunto, texto);
-            } catch (RuntimeException e) {
-                log.warn("No se pudo avisar a {} de la objeción del partido {}", email, partido.getId(), e);
-            }
-        }
+                Queda en suspenso hasta que lo resuelva un árbitro.""".formatted(detalle.nombreRonda(),
+                partidoTexto, detalle.torneo(), objecion.getMotivo());
+        Map<String, Object> datos = new LinkedHashMap<>();
+        datos.put("torneoId", evento.torneoId());
+        datos.put("partidoId", partido.getId());
+        String enlace = "/torneos/" + evento.torneoId() + "/objeciones";
+        destinatarios.forEach(usuarioId -> notificacionService.notificar(usuarioId,
+                TipoNotificacion.RESULTADO_OBJETADO, titulo, cuerpo, enlace, datos));
     }
 
     private static String nombre(LadoBracket lado) {
