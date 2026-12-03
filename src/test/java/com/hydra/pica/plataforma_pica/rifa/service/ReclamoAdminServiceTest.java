@@ -160,6 +160,18 @@ class ReclamoAdminServiceTest {
     }
 
     @Test
+    void resolverUnReclamoQueNoExisteLanza404() {
+        when(usuarioRepository.findById(7L)).thenReturn(Optional.of(soporte));
+        when(reclamoRifaRepository.findRifaIdById(99L)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.resolver(7L, 99L,
+                new ResolverReclamoRequest(DecisionReclamo.SIN_FRAUDE, "Semilla validada")))
+                .isInstanceOfSatisfying(NoEncontradoException.class,
+                        e -> assertThat(e.getCodigo()).isEqualTo(CodigoError.RECLAMO_NO_ENCONTRADO));
+        verifyNoInteractions(rifaRepository, auditoriaService, eventPublisher);
+    }
+
+    @Test
     @DisplayName("resolver reclamo ya resuelto lanza 409 RECLAMO_YA_RESUELTO sin modificar ni auditar")
     void resolverYaResueltoLanza409() {
         reclamo.setEstado(EstadoReclamo.ACEPTADO);

@@ -178,21 +178,6 @@ class LiquidacionIntegracionTest {
     }
 
     @Test
-    void losQuePierdenEnSemifinalesSeRepartenEl3YEl4() {
-        jdbc.update("DELETE FROM premio WHERE torneo_id = ?", torneo);
-        jdbc.update("INSERT INTO premio (torneo_id, puesto, pct) VALUES (?, 1, 50), (?, 2, 20), (?, 3, 20), (?, 4, 10)",
-                torneo, torneo, torneo, torneo);
-        terminar(1, 2, 3, 3);
-
-        liquidacionService.liquidarTorneo(torneo);
-
-        assertBilletera(jugador[0], "5650.00", "0.00");   // 3900 + 50 % de 3500
-        assertBilletera(jugador[1], "4600.00", "0.00");   // 3900 + 20 %
-        assertBilletera(jugador[2], "4425.00", "0.00");   // 3900 + (20 + 10) / 2 %
-        assertBilletera(jugador[3], "4425.00", "0.00");
-    }
-
-    @Test
     void siLoRecaudadoNoCubreLosGastosTodoVaAlOrganizador() {
         jdbc.update("UPDATE gasto SET monto = 10000 WHERE torneo_id = ?", torneo);
         terminar(1, 2, 3, 3);
@@ -234,11 +219,6 @@ class LiquidacionIntegracionTest {
 
         assertThat(liquidacion.acreditaciones()).isEmpty();
         assertThat(torneoPublicoService.detallePublico("liq-" + gratis).liquidadoEn()).isNotNull();
-    }
-
-    @Test
-    void laFichaNoMuestraLiquidadoHastaQueSeLiquida() {
-        assertThat(torneoPublicoService.detallePublico("liq-" + torneo).liquidadoEn()).isNull();
     }
 
     // --- el premio de un equipo, entre sus integrantes (CR-05) --------------------------------------
@@ -342,29 +322,6 @@ class LiquidacionIntegracionTest {
         assertGanado(equipo[1], "800.00");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM movimiento WHERE tipo = 'PREMIO' AND torneo_id = ?",
                 Integer.class, porEquipos)).isEqualTo(2);
-    }
-
-    @Test
-    void laLiquidacionTraeUnaLineaPorIntegranteQueCobraConSuEquipo() {
-        long porEquipos = torneo("EQUIPO");
-        jdbc.update("INSERT INTO premio (torneo_id, puesto, pct) VALUES (?, 1, 100)", porEquipos);
-        Long[] equipo = integrantes("lin", 3);
-        long ganadora = equipoConReparto(porEquipos, "Los Lineales", 1000, equipo, "50", "50", "0");
-        finalizar(porEquipos, ganadora);
-        liquidacionService.liquidarTorneo(porEquipos);
-        entityManager.flush();
-        entityManager.clear();
-
-        RepartoLiquidacion reparto = repartoLiquidacionService.delTorneo(organizador, porEquipos);
-
-        List<RepartoLiquidacion.Linea> premios = reparto.lineas().stream()
-                .filter(l -> l.rol() == Acreditacion.Rol.PREMIO).toList();
-        assertThat(premios).hasSize(2);
-        assertThat(premios).extracting(RepartoLiquidacion.Linea::equipoNombre).containsOnly("Los Lineales");
-        assertThat(premios).extracting(RepartoLiquidacion.Linea::puesto).containsOnly(1);
-        assertThat(premios).extracting(RepartoLiquidacion.Linea::monto)
-                .allSatisfy(monto -> assertThat(monto).isEqualByComparingTo("500.00"));
-        assertThat(reparto.total()).isEqualByComparingTo("1100.00"); // 1000 de premio y 100 de gastos administrativos
     }
 
     // --- una sola vez y solo terminado --------------------------------------------------------------

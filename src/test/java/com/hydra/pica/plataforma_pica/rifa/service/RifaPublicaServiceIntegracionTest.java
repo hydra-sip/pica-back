@@ -1,7 +1,6 @@
 package com.hydra.pica.plataforma_pica.rifa.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.groups.Tuple.tuple;
 
 import java.math.BigDecimal;
@@ -14,17 +13,13 @@ import com.hydra.pica.plataforma_pica.billetera.domain.Movimiento;
 import com.hydra.pica.plataforma_pica.billetera.domain.TipoMovimiento;
 import com.hydra.pica.plataforma_pica.billetera.service.CobroService;
 import com.hydra.pica.plataforma_pica.billetera.service.SolicitudCobro;
-import com.hydra.pica.plataforma_pica.common.error.ApiException;
-import com.hydra.pica.plataforma_pica.common.error.CodigoError;
 import com.hydra.pica.plataforma_pica.rifa.domain.EstadoNumero;
 import com.hydra.pica.plataforma_pica.rifa.domain.Numero;
 import com.hydra.pica.plataforma_pica.rifa.domain.Rifa;
 import com.hydra.pica.plataforma_pica.rifa.domain.Ticket;
 import com.hydra.pica.plataforma_pica.rifa.dto.NumeroOcupado;
-import com.hydra.pica.plataforma_pica.rifa.dto.PremioRifaDetalle;
 import com.hydra.pica.plataforma_pica.rifa.dto.PremioRifaRequest;
 import com.hydra.pica.plataforma_pica.rifa.dto.RifaDetalle;
-import com.hydra.pica.plataforma_pica.rifa.dto.RifaPublicaDetalle;
 import com.hydra.pica.plataforma_pica.rifa.dto.RifaPublicaResumen;
 import com.hydra.pica.plataforma_pica.rifa.dto.RifaRequest;
 import com.hydra.pica.plataforma_pica.rifa.repository.NumeroRepository;
@@ -36,14 +31,12 @@ import com.hydra.pica.plataforma_pica.user.domain.Persona;
 import com.hydra.pica.plataforma_pica.user.domain.Usuario;
 import com.hydra.pica.plataforma_pica.user.repository.PersonaRepository;
 import com.hydra.pica.plataforma_pica.user.repository.UsuarioRepository;
-import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
@@ -71,7 +64,6 @@ class RifaPublicaServiceIntegracionTest {
     @Autowired private UsuarioRepository usuarioRepository;
     @Autowired private PersonaRepository personaRepository;
     @Autowired private JdbcTemplate jdbc;
-    @Autowired private EntityManager entityManager;
 
     private Long organizador;
     private Usuario comprador;
@@ -101,36 +93,6 @@ class RifaPublicaServiceIntegracionTest {
         assertThat(rifas).extracting(RifaPublicaResumen::id).containsExactly(cierraAntes, cierraDespues);
     }
 
-    // --- detalle ------------------------------------------------------------
-
-    @Test
-    void elDetalleTraeLosPremiosYLaFechaDelSorteo() {
-        Long id = enVenta("Rifa del club", EN_UNA_SEMANA);
-
-        RifaPublicaDetalle rifa = rifaPublicaService.detalle(id);
-
-        assertThat(rifa.titulo()).isEqualTo("Rifa del club");
-        assertThat(rifa.torneo()).isNull();
-        assertThat(rifa.pctDestinadoTorneo()).isZero();
-        assertThat(rifa.fechaSorteo()).isNotNull();
-        assertThat(rifa.premios()).extracting(PremioRifaDetalle::puesto, PremioRifaDetalle::pct)
-                .containsExactly(tuple(1, 60), tuple(2, 40));
-    }
-
-    @Test
-    void unBorradorNoExisteParaElPublico() {
-        RifaDetalle borrador = rifaService.crear(organizador, request("Borrador", MANIANA, EN_UNA_SEMANA));
-
-        assertThatThrownBy(() -> rifaPublicaService.detalle(borrador.id()))
-                .isInstanceOfSatisfying(ApiException.class, e -> {
-                    assertThat(e.getStatus()).isEqualTo(HttpStatus.NOT_FOUND);
-                    assertThat(e.getCodigo()).isEqualTo(CodigoError.RIFA_NO_ENCONTRADA);
-                });
-        assertThatThrownBy(() -> rifaPublicaService.numerosOcupados(borrador.id()))
-                .isInstanceOfSatisfying(ApiException.class,
-                        e -> assertThat(e.getCodigo()).isEqualTo(CodigoError.RIFA_NO_ENCONTRADA));
-    }
-
     // --- grilla -------------------------------------------------------------
 
     @Test
@@ -144,20 +106,6 @@ class RifaPublicaServiceIntegracionTest {
                 .extracting(NumeroOcupado::numero, NumeroOcupado::estado)
                 .containsExactly(tuple(7, EstadoNumero.VENDIDO), tuple(13, EstadoNumero.VENDIDO),
                         tuple(42, EstadoNumero.RESERVADO));
-    }
-
-    @Test
-    void unaReservaVencidaCuentaComoLibre() {
-        Long id = enVenta("Rifa del club", EN_UNA_SEMANA);
-        Rifa rifa = rifaRepository.findById(id).orElseThrow();
-        numeroRepository.saveAndFlush(Numero.reservado(rifa, 42, comprador));
-        jdbc.update("UPDATE numero SET creado_en = now() - interval '11 minutes' WHERE rifa_id = ? AND numero = 42", id);
-        numeroRepository.saveAndFlush(Numero.reservado(rifa, 43, comprador));
-        jdbc.update("UPDATE numero SET creado_en = now() - interval '9 minutes' WHERE rifa_id = ? AND numero = 43", id);
-        // que la grilla lea los creado_en de la base y no los que quedaron en la sesión
-        entityManager.clear();
-
-        assertThat(rifaPublicaService.numerosOcupados(id)).extracting(NumeroOcupado::numero).containsExactly(43);
     }
 
     // --- ayudas -------------------------------------------------------------

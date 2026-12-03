@@ -34,8 +34,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * El reparto de lo vendido entre el pozo del torneo y los premios (PICA-259), con las pruebas de aceptación de
- * HU-405. El torneo no tiene inscripciones pagas, así que su pozo es solo lo que aporta la rifa. Cada test hace
- * rollback al terminar.
+ * HU-405. El torneo no tiene inscripciones pagas, así que su pozo es solo lo que aporta la rifa. Las cuentas del
+ * reparto están en RepartoRifaTest. Cada test hace rollback al terminar.
  */
 @SpringBootTest
 @ActiveProfiles("dev")
@@ -49,7 +49,6 @@ class RepartoRifaIntegracionTest {
 
     @Autowired private VentaRifaService ventaRifaService;
     @Autowired private RifaService rifaService;
-    @Autowired private RifaPublicaService rifaPublicaService;
     @Autowired private PozoTorneoService pozoTorneoService;
     @Autowired private TorneoRepository torneoRepository;
     @Autowired private UsuarioRepository usuarioRepository;
@@ -59,27 +58,14 @@ class RepartoRifaIntegracionTest {
 
     private Long organizador;
     private Long comprador;
-    private Long otro;
 
     @BeforeEach
     void escenario() {
         organizador = usuario("org_reparto").getId();
         comprador = usuario("comprador_reparto").getId();
-        otro = usuario("otro_reparto").getId();
     }
 
     // --- pruebas de aceptación de HU-405 --------------------------------------------------------------
-
-    @Test
-    void unaVentaDeUnaRifaSinTorneoVaEnteraALosPremios() {
-        Long rifa = enVenta(null, 0, "500");
-
-        VentaRifaResultado compra = comprar(comprador, rifa, List.of(1, 2));
-
-        assertThat(compra.pozoTorneo()).isNull();
-        assertThat(compra.pozoRifa()).isEqualByComparingTo("1000");
-        assertThat(reparto(rifa)).isEqualTo(reparto("1000.00", "0.00", "1000.00"));
-    }
 
     @Test
     void unaVentaDeUnaRifaConTorneoSumaAlPozoDelTorneoSuPorcentaje() {
@@ -94,36 +80,6 @@ class RepartoRifaIntegracionTest {
         assertThat(reparto(rifa).alPozoTorneo()).isEqualByComparingTo("300");
     }
 
-    @Test
-    void unaVentaDeUnaRifaConTorneoSumaAlPozoDeLaRifaElResto() {
-        Long rifa = enVenta(torneo(), 30, "500");
-
-        VentaRifaResultado compra = comprar(comprador, rifa, List.of(1, 2));
-
-        assertThat(compra.pozoRifa()).isEqualByComparingTo("700");
-        assertThat(reparto(rifa)).isEqualTo(reparto("1000.00", "300.00", "700.00"));
-        // quien la va a comprar ve lo mismo
-        assertThat(rifaPublicaService.detalle(rifa).reparto()).isEqualTo(reparto("1000.00", "300.00", "700.00"));
-    }
-
-    @Test
-    void variasVentasSeguidasAcumulanSinDiferencias() {
-        // un precio y un % que no dan redondo, para que se note si se pierde algún centavo
-        Long torneo = torneo();
-        Long rifa = enVenta(torneo, 33, "333.33");
-
-        comprar(comprador, rifa, List.of(1));
-        comprar(otro, rifa, List.of(2, 3));
-        VentaRifaResultado ultima = comprar(comprador, rifa, List.of(4, 5, 6));
-
-        RepartoRifa reparto = reparto(rifa);
-        assertThat(reparto).isEqualTo(reparto("1999.98", "659.99", "1339.99"));
-        assertThat(reparto.alPozoTorneo().add(reparto.aPremios())).isEqualByComparingTo(reparto.recaudado());
-        assertThat(ultima.pozoTorneo()).isEqualByComparingTo(reparto.alPozoTorneo());
-        assertThat(ultima.pozoRifa()).isEqualByComparingTo(reparto.aPremios());
-        assertThat(pozoTorneoService.calcularPozo(torneo)).isEqualByComparingTo(reparto.alPozoTorneo());
-    }
-
     // --- ayudas -------------------------------------------------------------------------------------
 
     private VentaRifaResultado comprar(Long usuario, Long rifa, List<Integer> numeros) {
@@ -136,10 +92,6 @@ class RepartoRifaIntegracionTest {
 
     private RepartoRifa reparto(Long rifa) {
         return rifaService.detalle(organizador, rifa).reparto();
-    }
-
-    private static RepartoRifa reparto(String recaudado, String alPozoTorneo, String aPremios) {
-        return new RepartoRifa(new BigDecimal(recaudado), new BigDecimal(alPozoTorneo), new BigDecimal(aPremios));
     }
 
     /**
