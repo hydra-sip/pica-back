@@ -3208,8 +3208,9 @@ paths:
         /partidos/{id}/evidencias` y tiene que haber al menos una de su lado. 400 `VALIDACION`: `REQUERIDO` en
         `motivo` si no viene o está en blanco, `LONGITUD` si pasa los 1000 caracteres, `REQUERIDO` en `evidencia` si
         su lado no subió ninguna, y los de los penales como en la carga. El partido queda OBJETADO hasta el laudo
-        (HU-304): no se confirma solo, la llave no avanza y el que cargó el resultado ya no lo cambia. Se avisa por mail
-        al organizador y a los árbitros que aceptaron la designación con permiso para resolver objeciones. Queda en la
+        (HU-304): no se confirma solo, la llave no avanza y el que cargó el resultado ya no lo cambia. Se avisa al
+        organizador y a los árbitros que aceptaron la designación con permiso para resolver objeciones, por el centro
+        de notificaciones (RESULTADO_OBJETADO, en la campana, por WebSocket y por mail; PICA-491). Queda en la
         auditoría (MODIFICACION, entidad PARTIDO). 404 `PARTIDO_NO_ENCONTRADO`.
       requestBody:
         required: true
@@ -4884,9 +4885,10 @@ components:
         INSCRIPTOS_BAJO_EL_MINIMO (al organizador, si con las bajas no llega al mínimo para jugar; el torneo no se
         cancela solo) y REPROGRAMACION_RESUELTA (al organizador, al vencer el plazo: cuántos se bajaron y cómo quedó la
         inscripción). Todos enlazan a la ficha del torneo y traen `torneoId`, `reprogramacionId` y `rechazoHasta` en
-        `datos`.
+        `datos`. RESULTADO_OBJETADO (PICA-491): al organizador y a los árbitros que aceptaron con permiso para resolver
+        objeciones, cuando objetan un resultado; enlaza a /torneos/{id}/objeciones y trae `torneoId` y `partidoId`.
       enum: [RIVAL_ASIGNADO, CHECKIN_ABIERTO, CRUCE_INICIADO, RECLAMO_RESUELTO, TORNEO_REPROGRAMADO,
-             REPROGRAMACION_POR_VENCER, INSCRIPTOS_BAJO_EL_MINIMO, REPROGRAMACION_RESUELTA]
+             REPROGRAMACION_POR_VENCER, INSCRIPTOS_BAJO_EL_MINIMO, REPROGRAMACION_RESUELTA, RESULTADO_OBJETADO]
     Notificacion:
       type: object
       required: [id, tipo, titulo, cuerpo, enlace, datos, leidaEn, creadaEn]
@@ -5369,7 +5371,8 @@ components:
         estado: {type: string, enum: [EN_CUSTODIA, ACREDITADO, REINTEGRADO], description: 'EN_CUSTODIA hasta la liquidación; REINTEGRADO si el torneo se canceló'}
     MiDesignacion:
       type: object
-      required: [torneoId, torneo, disciplina, estadoTorneo, organizador, estado, permisos, designadoEn]
+      required: [torneoId, torneo, disciplina, estadoTorneo, organizador, estado, permisos, designadoEn,
+                 objecionesPendientes]
       description: Una designación como la ve el árbitro (HU-807, wireframes 48 y 49).
       properties:
         torneoId: {$ref: '#/components/schemas/Id'}
@@ -5390,6 +5393,12 @@ components:
           oneOf:
             - {$ref: '#/components/schemas/HonorarioDesignacion'}
             - {type: 'null'}
+        objecionesPendientes:
+          type: integer
+          minimum: 0
+          description: >-
+            Los partidos del torneo objetados que esperan su laudo (PICA-491). Solo si aceptó con permiso para resolver
+            objeciones; si no, 0.
     AceptarDesignacionRequest:
       type: object
       description: 'El código de imparcialidad del wireframe 49: sin el campo o en false, 409 COMPROMISO_NO_ACEPTADO.'

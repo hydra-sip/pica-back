@@ -13,5 +13,7 @@ public enum TipoNotificacion {
     /** Al organizador, cuando con las bajas no llega al mínimo para jugar (CR-01-4). */
     INSCRIPTOS_BAJO_EL_MINIMO,
     /** Al organizador, cuando vence el plazo: cuántos se bajaron y cómo quedó la inscripción (CR-01-4). */
-    REPROGRAMACION_RESUELTA
+    REPROGRAMACION_RESUELTA,
+    /** Al organizador y a los árbitros que pueden resolverla: objetaron un resultado (PICA-491). */
+    RESULTADO_OBJETADO
 }
