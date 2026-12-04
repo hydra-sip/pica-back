@@ -30,6 +30,8 @@ El backend expone un endpoint WebSocket STOMP sobre SockJS:
   conexión sigue sirviendo para los `/topic/**` públicos; la cola de notificaciones pide token (ver 3.3).
 - **Prefijo de aplicación (destino entrante):** `/app`
   - Enrutamiento hacia métodos `@MessageMapping` y `@SubscribeMapping` de controladores Spring.
+  - Es el único destino al que el cliente puede mandar (`SEND`): un `SEND` a `/topic/**`, `/queue/**` o `/user/**`
+    responde `ERROR` y cierra la conexión. Esos destinos los publica solo el back.
 
 ```
        [ Cliente 1 ]           [ Cliente 2 ]
@@ -162,6 +164,7 @@ en vivo al usuario al que va dirigido, además de guardarse (GET `/me/notificaci
 #### Reglas
 - Sin token, suscribirse a `/user/**` responde `ERROR` y cierra la conexión.
 - Suscribirse directo a `/queue/**` (el nombre ya resuelto de la cola de una sesión) se rechaza siempre.
+- Mandar (`SEND`) a `/user/{id}/queue/**` también se rechaza: una notificación la publica solo el back.
 - El token se mira al conectar: si vence con la conexión abierta, la cola sigue llegando hasta que se reconecta.
 
 #### Payload (`Notificacion`, el mismo schema del contrato):
