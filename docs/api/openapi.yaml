@@ -1434,7 +1434,9 @@ paths:
         Paso 1 de la compra (HU-403). Los números elegidos quedan RESERVADO a nombre del usuario por
         `app.rifas.duracion-reserva` (10 minutos por defecto), mientras paga; reemplaza la reserva que tuviera en la
         rifa. Responde lo que se va a cobrar: el precio de los números (va al pozo de la rifa) más los gastos
-        administrativos que la rifa fijó al publicar. 400 `VALIDACION` con `RANGO_INVALIDO` en `numeros` si alguno
+        administrativos que la rifa fijó al publicar. Se reservan hasta `app.rifas.maximo-por-reserva` números
+        (10 por defecto); con más, 400 `RESERVA_SUPERA_EL_MAXIMO` con `maximo` y no se reserva ninguno. 400
+        `VALIDACION` con `RANGO_INVALIDO` en `numeros` si alguno
         está fuera del rango, y `VALOR_INVALIDO` si hay repetidos. 404 `RIFA_NO_ENCONTRADA`. 409 `VENTA_CERRADA`
         fuera de la ventana de venta, `LISTA_SELLADA` con la venta ya cerrada (HU-407), `RIFA_PROPIA` si es el
         organizador, `ORGANIZADOR_BLOQUEADO` si el organizador está bloqueado (HU-703) y `NUMERO_NO_DISPONIBLE`
@@ -4339,7 +4341,8 @@ components:
         LISTA_SELLADA (la venta se cerró y la lista de vendidos está sellada: ya no se reserva, compra, vuelve a borrador
         ni elimina, HU-407) · COMPROMISO_NO_PUBLICADO (se pidió la semilla del sorteo sin el compromiso publicado,
         HU-502) ·
-        RESERVA_VENCIDA (la reserva se venció o no existe; la lista va en `numeros`) · RIFA_PROPIA (el organizador
+        RESERVA_VENCIDA (la reserva se venció o no existe; la lista va en `numeros`) · RESERVA_SUPERA_EL_MAXIMO
+        (400: más números que el tope por reserva; trae `maximo`) · RIFA_PROPIA (el organizador
         no compra su rifa) · CLAVE_IDEMPOTENCIA_USADA (la clave ya se usó para otra compra) · RIFA_CON_VENTAS
         (la rifa tiene números vendidos: no vuelve a borrador ni se elimina; trae `numerosVendidos`) ·
         RIFA_SIN_VENTAS (cerrar la venta o sortear una rifa sin ningún número vendido) ·
@@ -4399,7 +4402,7 @@ components:
              PARTIDO_NO_EN_JUEGO, PARTIDO_CERRADO,
              RESULTADO_NO_PENDIENTE, RESULTADO_PROPIO, PLAZO_OBJECION_VENCIDO,
              PARTIDO_NO_OBJETADO, PARTIDO_NO_PROGRAMABLE, JUGADOR_NO_PARTICIPA, CHECKIN_SIN_VENTANA, CHECKIN_FUERA_DE_VENTANA,
-             NUMERO_NO_DISPONIBLE, VENTA_CERRADA, LISTA_SELLADA, COMPROMISO_NO_PUBLICADO, RESERVA_VENCIDA, RIFA_PROPIA, CLAVE_IDEMPOTENCIA_USADA,
+             NUMERO_NO_DISPONIBLE, VENTA_CERRADA, LISTA_SELLADA, COMPROMISO_NO_PUBLICADO, RESERVA_VENCIDA, RESERVA_SUPERA_EL_MAXIMO, RIFA_PROPIA, CLAVE_IDEMPOTENCIA_USADA,
              RIFA_CON_VENTAS, RIFA_CON_RESERVAS, RIFA_SIN_VENTAS,
              PRONOSTICO_FUERA_DE_VENTANA, PLAZO_RECLAMO_VENCIDO, RIFA_NO_SORTEADA, SORTEO_ANTICIPADO, RECLAMO_DUPLICADO,
              RECLAMO_YA_RESUELTO, RECLAMO_NO_RESUELTO, CUENTA_BANCARIA_DUPLICADA, CUENTA_TITULAR_NO_COINCIDE, RETIRO_FUERA_DE_TOPES, RETIRO_SUPERA_CARGAS_CRIPTO, CUENTA_NO_VALIDADA, ALERTA_FRAUDE_YA_REVISADA, TORNEO_NO_TERMINADO, JUGADOR_YA_CALIFICADO,

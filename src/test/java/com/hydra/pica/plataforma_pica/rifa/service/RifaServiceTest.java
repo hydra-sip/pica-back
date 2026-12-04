@@ -79,7 +79,7 @@ class RifaServiceTest {
     @BeforeEach
     void setUp() {
         rifaService = new RifaService(rifaRepository, premioRifaRepository, usuarioRepository, torneoRepository,
-                parametrosPlataforma, numeroRepository, new RifaProperties(Duration.ofMinutes(10)),
+                parametrosPlataforma, numeroRepository, new RifaProperties(Duration.ofMinutes(10), 10),
                 Clock.fixed(AHORA, ZoneOffset.UTC));
     }
 

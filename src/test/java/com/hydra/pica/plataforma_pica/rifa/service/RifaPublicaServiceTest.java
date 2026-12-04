@@ -67,7 +67,7 @@ class RifaPublicaServiceTest {
     @BeforeEach
     void setUp() {
         rifaPublicaService = new RifaPublicaService(rifaRepository, premioRifaRepository, numeroRepository,
-                new RifaProperties(Duration.ofMinutes(10)), drand, bloqueoService, Clock.fixed(AHORA, ZoneOffset.UTC));
+                new RifaProperties(Duration.ofMinutes(10), 10), drand, bloqueoService, Clock.fixed(AHORA, ZoneOffset.UTC));
         rifa = new Rifa();
         ReflectionTestUtils.setField(rifa, "id", 10L);
         rifa.setOrganizador(new Usuario());
