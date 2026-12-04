@@ -1,5 +1,6 @@
 package com.hydra.pica.plataforma_pica.inscripcion.service;
 
+import static com.hydra.pica.plataforma_pica.inscripcion.service.Entidades.AHORA;
 import static com.hydra.pica.plataforma_pica.inscripcion.service.Entidades.CAPITAN_ID;
 import static com.hydra.pica.plataforma_pica.inscripcion.service.Entidades.EQUIPO_ID;
 import static com.hydra.pica.plataforma_pica.inscripcion.service.Entidades.INSCRIPCION_ID;
@@ -22,6 +23,8 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.Stream;
@@ -38,6 +41,7 @@ import com.hydra.pica.plataforma_pica.inscripcion.domain.EstadoInscripcion;
 import com.hydra.pica.plataforma_pica.inscripcion.domain.Inscripcion;
 import com.hydra.pica.plataforma_pica.inscripcion.domain.Reemplazo;
 import com.hydra.pica.plataforma_pica.inscripcion.dto.ReemplazoRequest;
+import com.hydra.pica.plataforma_pica.inscripcion.event.JugadoresInvitados;
 import com.hydra.pica.plataforma_pica.inscripcion.repository.InscripcionRepository;
 import com.hydra.pica.plataforma_pica.inscripcion.repository.ReemplazoRepository;
 import com.hydra.pica.plataforma_pica.torneo.domain.TipoParticipante;
@@ -55,7 +59,9 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 
 /**
@@ -77,6 +83,8 @@ class ReemplazoInscripcionServiceTest {
     @Mock private NominaRepository nominaRepository;
     @Mock private ReemplazoRepository reemplazoRepository;
     @Mock private InscripcionComun comun;
+    @Mock private ApplicationEventPublisher eventos;
+    @Spy private Clock clock = Clock.fixed(AHORA, ZoneOffset.UTC);
 
     @InjectMocks private ReemplazoInscripcionService service;
 
@@ -213,37 +221,65 @@ class ReemplazoInscripcionServiceTest {
     // --- lo que se guarda -----------------------------------------------------
 
     @Test
-    void elQueEntraPorReemplazoHeredaElPorcentajeDelQueSaleYQuedaRegistrado() {
+    void elReemplazoQuedaPendienteSinTocarLaNominaYSeInvitaAlQueEntra() {
         Inscripcion confirmada = cuandoSeReemplazaEnLaConfirmada();
         conLosDosJugadores();
+
+        service.reemplazar(CAPITAN_ID, INSCRIPCION_ID, pedido());
+
+        verify(nominaRepository, never()).deleteById(any());
+        verify(nominaRepository, never()).saveAndFlush(any());
+        verify(comun, never()).sumarAlEquipo(any(), any());
+        verify(comun).invitarAlEquipo(equipo, entra);
+        ArgumentCaptor<Reemplazo> reemplazo = ArgumentCaptor.forClass(Reemplazo.class);
+        verify(reemplazoRepository).saveAndFlush(reemplazo.capture());
+        assertThat(reemplazo.getValue())
+                .extracting(Reemplazo::getInscripcion, Reemplazo::getEquipo, Reemplazo::getSale, Reemplazo::getEntra,
+                        Reemplazo::getRealizadoPor, Reemplazo::getAceptadoEn)
+                .containsExactly(confirmada, equipo, sale, entra, capitan, null);
+        verify(eventos).publishEvent(new JugadoresInvitados(INSCRIPCION_ID, List.of(ENTRA_ID), true));
+    }
+
+    @Test
+    void alAceptarElQueEntraHeredaElPorcentajeDelQueSaleYQuedaAceptado() {
+        Inscripcion confirmada = deEquipo(INSCRIPCION_ID, torneo, equipo, EstadoInscripcion.CONFIRMADA);
+        Reemplazo pendiente = new Reemplazo(confirmada, equipo, sale, entra, capitan);
+        conElQueSaleEnLaNomina();
         when(nominaRepository.findById(new NominaId(SALE_ID, EQUIPO_ID, INSCRIPCION_ID)))
                 .thenReturn(Optional.of(new Nomina(SALE_ID, EQUIPO_ID, INSCRIPCION_ID, new BigDecimal("30.00"))));
 
-        service.reemplazar(CAPITAN_ID, INSCRIPCION_ID, pedido());
+        service.aplicar(confirmada, pendiente, torneo);
 
         verify(nominaRepository).deleteById(new NominaId(SALE_ID, EQUIPO_ID, INSCRIPCION_ID));
         Nomina nueva = nominaGuardada();
         assertThat(nueva.getId()).isEqualTo(new NominaId(ENTRA_ID, EQUIPO_ID, INSCRIPCION_ID));
         assertThat(nueva.getPctPremio()).isEqualTo(new BigDecimal("30.00"));
+        assertThat(nueva.getAceptadaEn()).isEqualTo(AHORA);
         verify(comun).sumarAlEquipo(equipo, List.of(entra));
-        ArgumentCaptor<Reemplazo> reemplazo = ArgumentCaptor.forClass(Reemplazo.class);
-        verify(reemplazoRepository).saveAndFlush(reemplazo.capture());
-        assertThat(reemplazo.getValue())
-                .extracting(Reemplazo::getInscripcion, Reemplazo::getEquipo, Reemplazo::getSale, Reemplazo::getEntra,
-                        Reemplazo::getRealizadoPor)
-                .containsExactly(confirmada, equipo, sale, entra, capitan);
+        assertThat(pendiente.getAceptadoEn()).isEqualTo(AHORA);
     }
 
     @Test
     void enUnaInscripcionSinRepartoElQueEntraTambienQuedaSinPorcentaje() {
-        cuandoSeReemplazaEnLaConfirmada();
-        conLosDosJugadores();
+        Inscripcion confirmada = deEquipo(INSCRIPCION_ID, torneo, equipo, EstadoInscripcion.CONFIRMADA);
+        conElQueSaleEnLaNomina();
         when(nominaRepository.findById(new NominaId(SALE_ID, EQUIPO_ID, INSCRIPCION_ID)))
                 .thenReturn(Optional.of(new Nomina(SALE_ID, EQUIPO_ID, INSCRIPCION_ID, null)));
 
-        service.reemplazar(CAPITAN_ID, INSCRIPCION_ID, pedido());
+        service.aplicar(confirmada, new Reemplazo(confirmada, equipo, sale, entra, capitan), torneo);
 
         assertThat(nominaGuardada().getPctPremio()).isNull();
+    }
+
+    @Test
+    void siMientrasTantoElQueEntraSeAnotoEnOtroEquipoNoSeAplica() {
+        Inscripcion confirmada = deEquipo(INSCRIPCION_ID, torneo, equipo, EstadoInscripcion.CONFIRMADA);
+        conElQueSaleEnLaNomina();
+        when(nominaRepository.figuraEnOtraInscripcion(TORNEO_ID, ENTRA_ID, ACTIVAS, INSCRIPCION_ID)).thenReturn(true);
+
+        assertThatThrownBy(() -> service.aplicar(confirmada, new Reemplazo(confirmada, equipo, sale, entra, capitan), torneo))
+                .extracting("status", "codigo").containsExactly(HttpStatus.CONFLICT, CodigoError.JUGADOR_YA_INSCRIPTO);
+        verify(nominaRepository, never()).deleteById(any());
     }
 
     // --- historial ------------------------------------------------------------
@@ -279,6 +315,12 @@ class ReemplazoInscripcionServiceTest {
     // los dos existen, el que sale está en la nómina y el que entra todavía no
     private void conLosDosJugadores() {
         when(usuarioRepository.findById(ENTRA_ID)).thenReturn(Optional.of(entra));
+        when(usuarioRepository.findById(SALE_ID)).thenReturn(Optional.of(sale));
+        when(nominaRepository.existsByIdInscripcionIdAndIdUsuarioId(INSCRIPCION_ID, SALE_ID)).thenReturn(true);
+        when(nominaRepository.existsByIdInscripcionIdAndIdUsuarioId(INSCRIPCION_ID, ENTRA_ID)).thenReturn(false);
+    }
+
+    private void conElQueSaleEnLaNomina() {
         when(usuarioRepository.findById(SALE_ID)).thenReturn(Optional.of(sale));
         when(nominaRepository.existsByIdInscripcionIdAndIdUsuarioId(INSCRIPCION_ID, SALE_ID)).thenReturn(true);
         when(nominaRepository.existsByIdInscripcionIdAndIdUsuarioId(INSCRIPCION_ID, ENTRA_ID)).thenReturn(false);

@@ -43,6 +43,8 @@ public enum CodigoError {
     RIFA_NO_ENCONTRADA,
     TORNEO_NO_ENCONTRADO,
     INSCRIPCION_NO_ENCONTRADA,
+    // aceptar o rechazar sin tener una invitación pendiente en esa inscripción (404)
+    INVITACION_NO_ENCONTRADA,
     EQUIPO_NO_ENCONTRADO,
     GASTO_NO_ENCONTRADO,
     REGLAMENTO_NO_ENCONTRADO,
@@ -111,6 +113,8 @@ public enum CodigoError {
     CUPO_COMPLETO,
     JUGADOR_YA_INSCRIPTO,
     NOMINA_INVALIDA,
+    // al confirmar, alguien de la nómina no aceptó la invitación del capitán (409)
+    NOMINA_PENDIENTE,
     REEMPLAZO_INVALIDO,
     USUARIO_NO_ES_ARBITRO,
     ARBITRO_DUPLICADO,

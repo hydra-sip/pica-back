@@ -22,7 +22,8 @@ class ReemplazoDetalleTest {
         Reemplazo reemplazo = new Reemplazo(inscripcion, inscripcion.getEquipo(), usuario(2), usuario(4),
                 inscripcion.getEquipo().getCapitan());
         Instant cuando = Instant.parse("2026-11-30T18:00:00Z");
-        ReflectionTestUtils.setField(reemplazo, "creadoEn", cuando);
+        ReflectionTestUtils.setField(reemplazo, "creadoEn", cuando.minusSeconds(60));
+        reemplazo.setAceptadoEn(cuando);
 
         ReemplazoDetalle detalle = ReemplazoDetalle.de(reemplazo);
 
@@ -30,6 +31,6 @@ class ReemplazoDetalleTest {
                 new UsuarioPublico(2L, "usuario2", "Nombre2", "Apellido2"),
                 new UsuarioPublico(4L, "usuario4", "Nombre4", "Apellido4"),
                 cuando,
-                new UsuarioPublico(3L, "usuario3", "Nombre3", "Apellido3")));
+                new UsuarioPublico(3L, "usuario3", "Nombre3", "Apellido3"), false));
     }
 }

@@ -199,7 +199,7 @@ class SancionIntegracionTest extends TorneoConGruposBase {
         Long inscripcion = jdbc.queryForObject("""
                 INSERT INTO inscripcion (torneo_id, equipo_id, estado, reglamento_aceptado_en)
                 VALUES (?, ?, 'CONFIRMADA', now()) RETURNING id""", Long.class, torneo, equipo);
-        jdbc.update("INSERT INTO nomina (inscripcion_id, usuario_id, equipo_id) VALUES (?, ?, ?), (?, ?, ?)",
+        jdbc.update("INSERT INTO nomina (inscripcion_id, usuario_id, equipo_id, aceptada_en) VALUES (?, ?, ?, now()), (?, ?, ?, now())",
                 inscripcion, capitan, equipo, inscripcion, jugador, equipo);
         return new Long[] {inscripcion, capitan, jugador};
     }

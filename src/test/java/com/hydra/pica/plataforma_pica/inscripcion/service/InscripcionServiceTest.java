@@ -33,6 +33,7 @@ import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.Duration;
 import java.time.ZoneOffset;
 import java.util.Arrays;
@@ -61,7 +62,9 @@ import com.hydra.pica.plataforma_pica.inscripcion.dto.InscripcionDetalle;
 import com.hydra.pica.plataforma_pica.inscripcion.dto.InscripcionEquipoRequest;
 import com.hydra.pica.plataforma_pica.inscripcion.dto.InscripcionResumen;
 import com.hydra.pica.plataforma_pica.inscripcion.dto.RepartoIntegrante;
+import com.hydra.pica.plataforma_pica.inscripcion.event.JugadoresInvitados;
 import com.hydra.pica.plataforma_pica.inscripcion.repository.InscripcionRepository;
+import com.hydra.pica.plataforma_pica.inscripcion.repository.ReemplazoRepository;
 import com.hydra.pica.plataforma_pica.torneo.domain.TipoParticipante;
 import com.hydra.pica.plataforma_pica.torneo.domain.Torneo;
 import com.hydra.pica.plataforma_pica.torneo.repository.TorneoRepository;
@@ -78,6 +81,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
+import org.springframework.context.ApplicationEventPublisher;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
@@ -106,6 +110,8 @@ class InscripcionServiceTest {
     @Mock private NominaRepository nominaRepository;
     @Mock private AuditoriaRepository auditoriaRepository;
     @Mock private InscripcionComun comun;
+    @Mock private ReemplazoRepository reemplazoRepository;
+    @Mock private ApplicationEventPublisher eventos;
 
     private InscripcionService service;
 
@@ -118,7 +124,8 @@ class InscripcionServiceTest {
     @BeforeEach
     void armar() {
         service = new InscripcionService(inscripcionRepository, torneoRepository, usuarioRepository, equipoRepository,
-                nominaRepository, auditoriaRepository, comun, Clock.fixed(AHORA, ZoneOffset.UTC));
+                nominaRepository, reemplazoRepository, auditoriaRepository, comun, eventos,
+                Clock.fixed(AHORA, ZoneOffset.UTC));
     }
 
     // --- crear ----------------------------------------------------------------
@@ -223,7 +230,11 @@ class InscripcionServiceTest {
         assertThat(nominaGuardada()).extracting(Nomina::getId, Nomina::getPctPremio).containsExactly(
                 tuple(new NominaId(CAPITAN_ID, EQUIPO_ID, INSCRIPCION_ID), new BigDecimal("50.00")),
                 tuple(new NominaId(JUGADOR_ID, EQUIPO_ID, INSCRIPCION_ID), new BigDecimal("50.00")));
-        verify(comun).sumarAlEquipo(equipo, List.of(capitan, jugador));
+        // el capitán entra aceptado; el jugador queda invitado hasta que acepte
+        assertThat(nominaGuardada()).extracting(Nomina::getAceptadaEn).containsExactly(AHORA, null);
+        verify(comun).sumarAlEquipo(equipo, List.of(capitan));
+        verify(comun).invitarAlEquipo(equipo, jugador);
+        verify(eventos).publishEvent(new JugadoresInvitados(INSCRIPCION_ID, List.of(JUGADOR_ID), false));
     }
 
     @Test
@@ -360,9 +371,35 @@ class InscripcionServiceTest {
 
         service.editar(CAPITAN_ID, INSCRIPCION_ID, existente(JUGADOR_ID));
 
-        verify(comun).sumarAlEquipo(equipo, List.of(capitan, jugador));
+        verify(comun).sumarAlEquipo(equipo, List.of(capitan));
+        verify(comun).invitarAlEquipo(equipo, jugador);
         assertThat(nominaGuardada()).extracting(Nomina::getId).containsExactly(
                 new NominaId(CAPITAN_ID, EQUIPO_ID, INSCRIPCION_ID), new NominaId(JUGADOR_ID, EQUIPO_ID, INSCRIPCION_ID));
+        verify(eventos).publishEvent(new JugadoresInvitados(INSCRIPCION_ID, List.of(JUGADOR_ID), false));
+    }
+
+    @Test
+    void alEditarLosQueSiguenConservanSuRespuestaYSoloSeInvitaALosNuevos() {
+        Inscripcion borrador = cuandoSeEdita(EstadoInscripcion.BORRADOR);
+        Instant acepto = AHORA.minusSeconds(3600);
+        Nomina delCapitan = new Nomina(CAPITAN_ID, EQUIPO_ID, INSCRIPCION_ID, new BigDecimal("50.00"));
+        delCapitan.setAceptadaEn(acepto);
+        Nomina delJugador = new Nomina(JUGADOR_ID, EQUIPO_ID, INSCRIPCION_ID, new BigDecimal("50.00"));
+        delJugador.setAceptadaEn(acepto);
+        when(nominaRepository.findAllByIdInscripcionId(INSCRIPCION_ID)).thenReturn(List.of(delCapitan, delJugador));
+        conElEquipo(equipo);
+        Usuario otro = usuario(OTRO_ID);
+        when(usuarioRepository.findById(JUGADOR_ID)).thenReturn(Optional.of(jugador));
+        when(usuarioRepository.findById(OTRO_ID)).thenReturn(Optional.of(otro));
+        when(inscripcionRepository.saveAndFlush(borrador)).thenReturn(borrador);
+
+        service.editar(CAPITAN_ID, INSCRIPCION_ID, existente(JUGADOR_ID, OTRO_ID));
+
+        assertThat(nominaGuardada()).extracting(fila -> fila.getId().getUsuarioId(), Nomina::getAceptadaEn)
+                .containsExactly(tuple(CAPITAN_ID, acepto), tuple(JUGADOR_ID, acepto), tuple(OTRO_ID, null));
+        verify(comun).sumarAlEquipo(equipo, List.of(capitan, jugador));
+        verify(comun).invitarAlEquipo(equipo, otro);
+        verify(eventos).publishEvent(new JugadoresInvitados(INSCRIPCION_ID, List.of(OTRO_ID), false));
     }
 
     @Test
@@ -747,6 +784,23 @@ class InscripcionServiceTest {
 
         assertThatThrownBy(() -> service.confirmar(CAPITAN_ID, INSCRIPCION_ID, true))
                 .extracting("status", "codigo").containsExactly(HttpStatus.CONFLICT, CodigoError.NOMINA_INVALIDA);
+    }
+
+    @Test
+    void conAlguienQueNoAceptoLaInvitacionNoSeConfirmaYDiceQuien() {
+        Inscripcion borrador = borradorDeEquipoConNomina(2, 3, capitan, jugador);
+        Nomina delCapitan = new Nomina(CAPITAN_ID, EQUIPO_ID, INSCRIPCION_ID);
+        delCapitan.setAceptadaEn(AHORA);
+        when(nominaRepository.findAllByIdInscripcionId(INSCRIPCION_ID))
+                .thenReturn(List.of(delCapitan, new Nomina(JUGADOR_ID, EQUIPO_ID, INSCRIPCION_ID)));
+
+        assertThatThrownBy(() -> service.confirmar(CAPITAN_ID, INSCRIPCION_ID, true))
+                .isInstanceOfSatisfying(ApiException.class, error -> {
+                    assertThat(error.getCodigo()).isEqualTo(CodigoError.NOMINA_PENDIENTE);
+                    assertThat(error.getStatus()).isEqualTo(HttpStatus.CONFLICT);
+                    assertThat(error.getPropiedades().get("pendientes")).isEqualTo(List.of(UsuarioPublico.desde(jugador)));
+                });
+        assertThat(borrador.getEstado()).isEqualTo(EstadoInscripcion.BORRADOR);
     }
 
     @Test

@@ -48,6 +48,10 @@ public interface InscripcionRepository extends JpaRepository<Inscripcion, Long> 
             + "where i.id = :id and (i.usuario.id = :usuarioId or e.capitan.id = :usuarioId)")
     Optional<Long> torneoIdDeInscripcionPropia(@Param("id") Long id, @Param("usuarioId") Long usuarioId);
 
+    /** El torneo de la inscripción, sin cargarla: para bloquear la fila del torneo antes de leerla. */
+    @Query("select i.torneo.id from Inscripcion i where i.id = :id")
+    Optional<Long> torneoIdDe(@Param("id") Long id);
+
     @Query("SELECT i.torneo.id AS torneoId, count(i) AS cantidad FROM Inscripcion i " +
            "WHERE i.torneo.id IN :torneoIds AND i.estado = :estado GROUP BY i.torneo.id")
     List<ConteoInscripciones> contarPorTorneoIdInYEstado(
@@ -84,9 +88,16 @@ public interface InscripcionRepository extends JpaRepository<Inscripcion, Long> 
     Page<Inscripcion> buscarMias(@Param("usuarioId") Long usuarioId, @Param("torneoId") Long torneoId,
             Pageable pageable);
 
+    // un jugador ve las confirmadas donde figura y las invitaciones que todavía no respondió: a la nómina de un
+    // borrador o a entrar por un reemplazo
     String DE_MIS_INSCRIPCIONES = "(i.usuario.id = :usuarioId or e.capitan.id = :usuarioId "
             + "or (i.estado = com.hydra.pica.plataforma_pica.inscripcion.domain.EstadoInscripcion.CONFIRMADA "
-            + "and exists (select 1 from Nomina n where n.id.inscripcionId = i.id and n.id.usuarioId = :usuarioId))) "
+            + "and exists (select 1 from Nomina n where n.id.inscripcionId = i.id and n.id.usuarioId = :usuarioId)) "
+            + "or (i.estado = com.hydra.pica.plataforma_pica.inscripcion.domain.EstadoInscripcion.BORRADOR "
+            + "and exists (select 1 from Nomina n where n.id.inscripcionId = i.id and n.id.usuarioId = :usuarioId "
+            + "and n.aceptadaEn is null)) "
+            + "or exists (select 1 from Reemplazo r where r.inscripcion.id = i.id and r.entra.id = :usuarioId "
+            + "and r.aceptadoEn is null)) "
             + "and (:torneoId is null or i.torneo.id = :torneoId)";
 
     /** Las que terminaron en un puesto, con quien cobra el premio: el participante o el capitán (HU-606). */

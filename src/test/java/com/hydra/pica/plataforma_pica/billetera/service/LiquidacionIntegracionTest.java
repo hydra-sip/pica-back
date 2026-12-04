@@ -448,7 +448,7 @@ class LiquidacionIntegracionTest {
         for (int i = 0; i < integrantes.length; i++) {
             jdbc.update("INSERT INTO usuario_equipo (usuario_id, equipo_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
                     integrantes[i], equipo);
-            jdbc.update("INSERT INTO nomina (inscripcion_id, usuario_id, equipo_id, pct_premio) VALUES (?, ?, ?, ?)",
+            jdbc.update("INSERT INTO nomina (inscripcion_id, usuario_id, equipo_id, pct_premio, aceptada_en) VALUES (?, ?, ?, ?, now())",
                     id, integrantes[i], equipo, pcts[i] == null ? null : new BigDecimal(pcts[i]));
         }
         pagado(torneoId, id, integrantes[0], inscripcion);

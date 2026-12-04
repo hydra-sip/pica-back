@@ -42,6 +42,7 @@ import com.hydra.pica.plataforma_pica.inscripcion.domain.MotivoCierre;
 import com.hydra.pica.plataforma_pica.inscripcion.dto.InscripcionDetalle;
 import com.hydra.pica.plataforma_pica.inscripcion.dto.RepartoIntegrante;
 import com.hydra.pica.plataforma_pica.inscripcion.repository.InscripcionRepository;
+import com.hydra.pica.plataforma_pica.inscripcion.repository.ReemplazoRepository;
 import com.hydra.pica.plataforma_pica.torneo.domain.EstadoTorneo;
 import com.hydra.pica.plataforma_pica.torneo.domain.TipoParticipante;
 import com.hydra.pica.plataforma_pica.torneo.domain.Torneo;
@@ -74,6 +75,7 @@ class InscripcionComunTest {
     @Mock private CierreInscripcion cierreInscripcion;
     @Mock private BloqueoService bloqueoService;
     @Mock private ReprogramacionRepository reprogramacionRepository;
+    @Mock private ReemplazoRepository reemplazoRepository;
 
     private InscripcionComun comun;
     private final Torneo torneo = torneo(TipoParticipante.INDIVIDUAL);
@@ -81,7 +83,8 @@ class InscripcionComunTest {
     @BeforeEach
     void armar() {
         comun = new InscripcionComun(inscripcionRepository, torneoRepository, nominaRepository, usuarioEquipoRepository,
-                cierreInscripcion, bloqueoService, reprogramacionRepository, Clock.fixed(AHORA, ZoneOffset.UTC));
+                cierreInscripcion, bloqueoService, reprogramacionRepository, reemplazoRepository,
+                Clock.fixed(AHORA, ZoneOffset.UTC));
     }
 
     // --- el usuario -----------------------------------------------------------
