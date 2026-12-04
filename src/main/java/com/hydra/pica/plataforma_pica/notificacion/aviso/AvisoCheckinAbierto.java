@@ -1,7 +1,6 @@
 package com.hydra.pica.plataforma_pica.notificacion.aviso;
 
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -23,31 +22,27 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * Apertura del check-in (HU-808, T808-2): a los dos lados del partido, con la hora límite para confirmar. Nadie la
  * provoca con un clic, así que la busca una tarea programada, como el aviso a Discord ({@code AvisoCheckinDiscord}),
- * pero en todos los torneos con check-in y con su propia marca ({@code checkin_notificado_para}).
+ * pero en todos los torneos con check-in y con su propia marca ({@code checkin_notificado_para}). Sale mientras la
+ * ventana está abierta, aunque el partido se haya programado con la ventana ya abierta (PICA-501).
  */
 @Slf4j
 @Component
 public class AvisoCheckinAbierto {
 
-    static final Duration RECIENTE = Duration.ofMinutes(10);
-
     private final PartidoRepository partidoRepository;
     private final JuegaRepository juegaRepository;
     private final AvisosDePartido avisos;
     private final TransactionTemplate transaccion;
-    private final Duration reciente;
     private final boolean activo;
     private final Clock clock;
 
     AvisoCheckinAbierto(PartidoRepository partidoRepository, JuegaRepository juegaRepository, AvisosDePartido avisos,
                         TransactionTemplate transaccion,
-                        @Value("${app.partidos.revision-plazos:30s}") Duration revision,
                         @Value("${app.notificaciones.aviso-checkin:true}") boolean activo, Clock clock) {
         this.partidoRepository = partidoRepository;
         this.juegaRepository = juegaRepository;
         this.avisos = avisos;
         this.transaccion = transaccion;
-        this.reciente = revision.compareTo(RECIENTE) > 0 ? revision : RECIENTE;
         this.activo = activo;
         this.clock = clock;
     }
@@ -62,7 +57,7 @@ public class AvisoCheckinAbierto {
     /** @return de cuántos partidos notificó la apertura */
     public int notificarAbiertas(Instant ahora) {
         int notificados = 0;
-        for (Long id : partidoRepository.conCheckinPorNotificar(ahora, ahora.minus(reciente))) {
+        for (Long id : partidoRepository.conCheckinPorNotificar(ahora)) {
             try {
                 List<Aviso> deEste = transaccion.execute(estado -> marcar(id));
                 if (deEste != null && !deEste.isEmpty()) {

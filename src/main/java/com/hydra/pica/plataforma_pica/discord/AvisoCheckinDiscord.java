@@ -1,7 +1,6 @@
 package com.hydra.pica.plataforma_pica.discord;
 
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 
@@ -23,9 +22,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * Avisa al canal de Discord del torneo cuando se abre la ventana de check-in de un partido (PICA-371). No hay un
  * evento de apertura: la ventana sale de la fecha del partido y de la configuración del torneo, así que se buscan cada
- * {@code app.partidos.revision-plazos} las que abrieron hace poco: {@link #RECIENTE}, o el intervalo de revisión si es
- * más largo (con la API que duerme, 15 minutos), para no perder una ventana que abrió entre dos revisiones. Así, al
- * hacer el deploy o al cargar el webhook con el torneo en curso, no sale una tanda de avisos viejos.
+ * {@code app.partidos.revision-plazos} las que están abiertas y no se avisaron, aunque hayan abierto hace rato: un
+ * partido programado con la ventana ya abierta también se avisa (PICA-501). Una ventana cerrada no se avisa.
  *
  * Cada partido guarda la apertura que avisó: no se avisa dos veces, y si se reprograma, la ventana nueva sí. El mensaje
  * sale después de guardar la marca: si el commit falla, no se avisó.
@@ -34,27 +32,22 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Component
 public class AvisoCheckinDiscord {
 
-    static final Duration RECIENTE = Duration.ofMinutes(10);
-
     private final PartidoRepository partidoRepository;
     private final JuegaRepository juegaRepository;
     private final CanalDiscord canal;
     private final AvisosDiscord avisos;
     private final TransactionTemplate transaccion;
-    private final Duration reciente;
     private final boolean activo;
     private final Clock clock;
 
     AvisoCheckinDiscord(PartidoRepository partidoRepository, JuegaRepository juegaRepository, CanalDiscord canal,
                         AvisosDiscord avisos, TransactionTemplate transaccion,
-                        @Value("${app.partidos.revision-plazos:30s}") Duration revision,
                         @Value("${app.discord.aviso-checkin:true}") boolean activo, Clock clock) {
         this.partidoRepository = partidoRepository;
         this.juegaRepository = juegaRepository;
         this.canal = canal;
         this.avisos = avisos;
         this.transaccion = transaccion;
-        this.reciente = revision.compareTo(RECIENTE) > 0 ? revision : RECIENTE;
         this.activo = activo;
         this.clock = clock;
     }
@@ -69,7 +62,7 @@ public class AvisoCheckinDiscord {
     /** @return cuántas ventanas avisó */
     public int avisarAbiertas(Instant ahora) {
         int avisadas = 0;
-        for (Long id : partidoRepository.conCheckinPorAvisar(ahora, ahora.minus(reciente))) {
+        for (Long id : partidoRepository.conCheckinPorAvisar(ahora)) {
             try {
                 Aviso aviso = transaccion.execute(estado -> marcar(id));
                 if (aviso != null) {

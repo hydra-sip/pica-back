@@ -162,9 +162,18 @@ class AvisosDiscordIntegracionTest {
         assertThat(avisoCheckin.avisarAbiertas(despues)).isEqualTo(1);
     }
 
+    /** Programado con la ventana ya abierta (PICA-501): como en la demo, para dentro de 15 minutos. */
     @Test
-    void noAvisaUnaVentanaQueAbrioHaceRato() {
-        conVentana(ahora.plus(15, ChronoUnit.MINUTES));   // abrió hace 15 minutos
+    void avisaUnaVentanaQueAbrioHaceRatoSiSigueAbierta() {
+        conVentana(ahora.plus(15, ChronoUnit.MINUTES));   // abrió hace 15 minutos y cierra en 5
+        esperar("⏰ Se abrió el check-in");
+
+        assertThat(avisoCheckin.avisarAbiertas(ahora)).isEqualTo(1);
+    }
+
+    @Test
+    void noAvisaUnaVentanaYaCerrada() {
+        conVentana(ahora.plus(5, ChronoUnit.MINUTES));   // cerró hace 5 minutos
 
         assertThat(avisoCheckin.avisarAbiertas(ahora)).isZero();
     }
