@@ -88,6 +88,8 @@ spec:
           # archivos subidos mientras llegan) y, en kind, el almacenamiento local (pica-archivos)
           volumeMounts:
             - { name: tmp, mountPath: /tmp }
+            # la CA que firma el certificado de Artemis: el relay confía solo en ella (PICA-526)
+            - { name: ca-artemis, mountPath: /etc/artemis-tls, readOnly: true }
           # el arranque (Flyway incluido) puede tardar: hasta 3 minutos antes de que cuente la vida
           startupProbe:
             httpGet: { path: /actuator/health, port: http }
@@ -112,6 +114,10 @@ spec:
       volumes:
         - name: tmp
           emptyDir: {}
+        - name: ca-artemis
+          secret:
+            secretName: artemis-tls
+            items: [{ key: ca.crt, path: ca.crt }]
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget

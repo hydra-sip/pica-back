@@ -12,6 +12,9 @@ data:
   APP_REALTIME_RELAY_HOST: artemis
   APP_REALTIME_RELAY_PUERTO: "61613"
   APP_REALTIME_RELAY_USUARIO: pica
+  # STOMP con TLS, con el certificado de cert-manager (PICA-526)
+  APP_REALTIME_RELAY_TLS: "true"
+  APP_REALTIME_RELAY_CA: file:/etc/artemis-tls/ca.crt
   MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,info,prometheus
   APP_ALMACENAMIENTO_TIPO: local
   APP_WEB_URL: http://localhost:8090
