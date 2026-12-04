@@ -1,0 +1,154 @@
+# Quién habla con quién en el namespace pica (PICA-522): todo cerrado y cada política abre solo lo que hace falta.
+# Sin esto, cualquier pod del cluster llegaba a Postgres y a Artemis. En GKE las aplica Calico; en kind, kindnet.
+# Las sondas del kubelet vienen del propio nodo y no pasan por estas políticas. Los namespaces se eligen por la
+# etiqueta kubernetes.io/metadata.name, que Kubernetes pone sola.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: todo-cerrado
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+# DNS para todos. En GKE se suma la IP de NodeLocal DNSCache (gke/kustomization.yaml): ahí no contestan los pods de
+# kube-dns sino un pod del nodo.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: dns
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }
+          podSelector: { matchLabels: { k8s-app: kube-dns } }
+      ports:
+        - { protocol: UDP, port: 53 }
+        - { protocol: TCP, port: 53 }
+---
+# La web: solo Traefik
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: pica-web
+spec:
+  podSelector: { matchLabels: { app: pica-web } }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: traefik } }
+      ports:
+        - { protocol: TCP, port: http }
+---
+# La API: entran Traefik y Prometheus (lee /actuator/prometheus). Sale a la base, a Artemis, al metadata server
+# (Workload Identity, los rangos que pide GKE) y a internet por 443: Cloud Storage, Base Sepolia, BaseScan, drand,
+# Discord y Google. El initContainer espera-postgres usa la misma salida a la base.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: pica-api
+spec:
+  podSelector: { matchLabels: { app: pica-api } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: traefik } }
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }
+      ports:
+        - { protocol: TCP, port: http }
+  egress:
+    - to:
+        - podSelector: { matchLabels: { cnpg.io/cluster: pica-db } }
+      ports:
+        - { protocol: TCP, port: 5432 }
+    - to:
+        - podSelector: { matchLabels: { app: artemis } }
+      ports:
+        - { protocol: TCP, port: 61613 }
+    - to:
+        - ipBlock: { cidr: 169.254.169.254/32 }
+      ports:
+        - { protocol: TCP, port: 80 }
+    - to:
+        - ipBlock: { cidr: 169.254.169.252/32 }
+      ports:
+        - { protocol: TCP, port: 988 }
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16]
+      ports:
+        - { protocol: TCP, port: 443 }
+---
+# Postgres (CloudNativePG): entran la API y la otra instancia (replicación), el operador (consulta el estado de
+# cada instancia) y Prometheus (métricas). Sale a la otra instancia y a la API de Kubernetes: el manager de cada
+# instancia la usa, y sin ella no hay failover. Esa salida va a cualquier IP en 443 y 6443 (el puerto de kind):
+# la IP del API server cambia entre kind y GKE, y si se recrea el cluster.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: pica-db
+spec:
+  podSelector: { matchLabels: { cnpg.io/cluster: pica-db } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector: { matchLabels: { app: pica-api } }
+        - podSelector: { matchLabels: { cnpg.io/cluster: pica-db } }
+      ports:
+        - { protocol: TCP, port: 5432 }
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: cnpg-system } }
+      ports:
+        - { protocol: TCP, port: 8000 }
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }
+      ports:
+        - { protocol: TCP, port: 9187 }
+  egress:
+    - to:
+        - podSelector: { matchLabels: { cnpg.io/cluster: pica-db } }
+      ports:
+        - { protocol: TCP, port: 5432 }
+    - ports:
+        - { protocol: TCP, port: 443 }
+        - { protocol: TCP, port: 6443 }
+---
+# Artemis: el STOMP solo desde la API, y el puerto del cluster solo entre brokers
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: artemis
+spec:
+  podSelector: { matchLabels: { app: artemis } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector: { matchLabels: { app: pica-api } }
+      ports:
+        - { protocol: TCP, port: 61613 }
+    - from:
+        - podSelector: { matchLabels: { app: artemis } }
+      ports:
+        - { protocol: TCP, port: 61616 }
+  egress:
+    - to:
+        - podSelector: { matchLabels: { app: artemis } }
+      ports:
+        - { protocol: TCP, port: 61616 }
+---
+# El certificado de Let's Encrypt (HTTP-01): mientras lo pide o lo renueva, cert-manager levanta acá un pod que
+# contesta el desafío, y Traefik le pasa el pedido
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: desafio-acme
+spec:
+  podSelector: { matchLabels: { acme.cert-manager.io/http01-solver: "true" } }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: traefik } }
+      ports:
+        - { protocol: TCP, port: 8089 }

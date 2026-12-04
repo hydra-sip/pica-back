@@ -20,6 +20,13 @@ configMapGenerator:
       labels: { grafana_dashboard: "1" }
 patches:
   - path: parches.yaml
+  # NodeLocal DNSCache: los pods le preguntan a la IP de kube-dns y contesta un pod del nodo, no los de kube-dns
+  # (PICA-522). La IP es la del Service kube-dns del cluster del TPI.
+  - target: { kind: NetworkPolicy, name: dns }
+    patch: |-
+      - op: add
+        path: /spec/egress/0/to/-
+        value: { ipBlock: { cidr: 10.30.0.10/32 } }
 replacements:
   - source: { kind: ConfigMap, name: pica-ambiente, fieldPath: data.HOST }
     targets:

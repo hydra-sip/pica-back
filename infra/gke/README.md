@@ -13,7 +13,7 @@ Internet ─► Traefik ×2 (LB, el del TPI) ─┬─ /api, /ws, /oauth2, /.wel
 
 | Carpeta | Qué es |
 |---|---|
-| `base/` | Lo común: la API, el front, Postgres (CloudNativePG), Artemis y el Ingress, en el namespace `pica` |
+| `base/` | Lo común: la API, el front, Postgres (CloudNativePG), Artemis, el Ingress y las NetworkPolicies, en el namespace `pica` |
 | `local/` | Para kind, con la imagen armada en la máquina |
 | `gke/` | Para GKE: Cloud Storage, Workload Identity, certificado, KEDA (`escalado.yaml`) y el PodMonitor |
 
