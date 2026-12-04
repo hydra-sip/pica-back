@@ -2,6 +2,8 @@ package com.hydra.pica.plataforma_pica.user.service;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.List;
+import java.util.Set;
 
 import com.hydra.pica.plataforma_pica.common.config.AdminConfig.AdminProperties;
 import com.hydra.pica.plataforma_pica.common.error.ApiException;
@@ -42,6 +44,9 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * Nadie puede darse de baja, bloquearse ni resetearse la contraseña a sí mismo desde el ABM (403
  * ACCION_SOBRE_SI_MISMO, CE2-1): se quedaría afuera. La clave propia se cambia por PUT /me/password.
+ *
+ * Modificar y resetear la contraseña piden además tener todos los permisos del usuario que se toca (403
+ * SIN_PERMISO): son las dos formas de quedarse con su cuenta, por la clave o por el mail.
  */
 @Service
 @RequiredArgsConstructor
@@ -54,6 +59,7 @@ public class UsuarioEdicionService {
     private final ApplicationEventPublisher eventos;
     private final CurrentUserProvider currentUserProvider;
     private final BloqueoService bloqueoService;
+    private final PermisoService permisoService;
     private final Clock clock;
 
     /**
@@ -65,6 +71,7 @@ public class UsuarioEdicionService {
     public UsuarioDetalle modificar(Long id, UsuarioUpdateRequest request) {
         Usuario usuario = buscarVivo(id);
         exigirNoProtegido(usuario, "modificar");
+        exigirSusPermisos(usuario, "modificar");
         // el estado viaja en el PUT, pero bloquear y desbloquear van por /bloqueo: con permiso, motivo y auditoría
         boolean pideBloqueado = request.estado() == UsuarioUpdateRequest.EstadoEditable.BLOQUEADO;
         if (pideBloqueado != (usuario.getEstado() == EstadoUsuario.BLOQUEADO)) {
@@ -200,6 +207,7 @@ public class UsuarioEdicionService {
         Usuario usuario = buscarVivo(id);
         exigirNoProtegido(usuario, "resetear la contraseña de");
         exigirQueNoSeaElMismo(usuario, "resetear tu propia contraseña desde el ABM (usá PUT /me/password)");
+        exigirSusPermisos(usuario, "resetear la contraseña de");
 
         usuario.setPasswordHash(passwordEncoder.encode(password));
         usuarioRepository.saveAndFlush(usuario);
@@ -248,6 +256,28 @@ public class UsuarioEdicionService {
                 .orElse(false);
         if (esElMismo) {
             throw new ProhibidoException(CodigoError.ACCION_SOBRE_SI_MISMO, "No podés " + accion);
+        }
+    }
+
+    /**
+     * Cambiarle el mail o la clave a alguien es poder entrar como él: sin esto, un Administrador (sin ROL_CREAR,
+     * ROL_EDITAR ni ROL_ELIMINAR) se quedaba con la cuenta de un Super Usuario y con sus permisos, la misma
+     * escalada que {@link UsuarioRolService#validarQuePuedeAsignar} corta para los roles.
+     */
+    private void exigirSusPermisos(Usuario usuario, String accion) {
+        Set<String> suyos = permisoService.permisosDe(usuario.getId());
+        if (suyos.isEmpty()) {
+            return;
+        }
+        Set<String> propios = currentUserProvider.getPermisos();
+        List<String> ajenos = suyos.stream()
+                .filter(permiso -> !propios.contains(permiso))
+                .sorted()
+                .toList();
+        if (!ajenos.isEmpty()) {
+            throw new ProhibidoException(CodigoError.SIN_PERMISO, "No podés " + accion + " a " + usuario.getUsername()
+                    + ": tiene permisos que vos no tenés")
+                    .con("permisos", ajenos);
         }
     }
 
