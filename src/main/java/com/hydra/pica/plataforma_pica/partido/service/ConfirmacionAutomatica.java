@@ -6,6 +6,7 @@ import java.time.Instant;
 import com.hydra.pica.plataforma_pica.partido.repository.PartidoRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -23,8 +24,13 @@ public class ConfirmacionAutomatica {
     private final PartidoRepository partidoRepository;
     private final Clock clock;
 
-    /** @return cuántos confirmó */
     @Scheduled(fixedDelayString = "${app.partidos.revision-plazos:30s}")
+    @SchedulerLock(name = "confirmacion-automatica", lockAtLeastFor = "PT5S")
+    void programada() {
+        confirmarVencidos();
+    }
+
+    /** @return cuántos confirmó. Sin lock: los tests la llaman seguida, y la programada ya lo toma. */
     public int confirmarVencidos() {
         Instant ahora = Instant.now(clock);
         int confirmados = 0;

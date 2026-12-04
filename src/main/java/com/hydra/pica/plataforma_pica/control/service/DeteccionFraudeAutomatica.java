@@ -6,6 +6,7 @@ import com.hydra.pica.plataforma_pica.partido.event.ResultadoObjetado;
 import com.hydra.pica.plataforma_pica.rifa.event.NumerosVendidos;
 import com.hydra.pica.plataforma_pica.torneo.event.CancelacionResuelta;
 import lombok.extern.slf4j.Slf4j;
+import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -69,6 +70,8 @@ public class DeteccionFraudeAutomatica {
     }
 
     @Scheduled(cron = "${app.fraude.cron:0 0 3 * * *}")
+
+    @SchedulerLock(name = "deteccion-fraude-diaria", lockAtLeastFor = "PT1M")
     public void pasadaDiaria() {
         if (!activa) {
             return;

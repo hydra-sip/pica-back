@@ -9,6 +9,7 @@ import com.hydra.pica.plataforma_pica.partido.event.ResultadoConfirmado;
 import com.hydra.pica.plataforma_pica.rifa.repository.RifaRepository;
 import com.hydra.pica.plataforma_pica.rifa.service.ReclamoRifaService;
 import lombok.extern.slf4j.Slf4j;
+import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -59,6 +60,8 @@ public class LiquidacionAutomatica {
     }
 
     @Scheduled(fixedDelayString = "${app.liquidacion.revision:60s}")
+
+    @SchedulerLock(name = "liquidacion-automatica", lockAtLeastFor = "PT5S")
     void programado() {
         if (activa) {
             liquidarPendientes();

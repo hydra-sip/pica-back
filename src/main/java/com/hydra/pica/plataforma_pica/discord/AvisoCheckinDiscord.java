@@ -14,6 +14,7 @@ import com.hydra.pica.plataforma_pica.partido.service.Partidos;
 import com.hydra.pica.plataforma_pica.partido.service.VentanasCheckin;
 import com.hydra.pica.plataforma_pica.torneo.domain.Torneo;
 import lombok.extern.slf4j.Slf4j;
+import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -53,6 +54,8 @@ public class AvisoCheckinDiscord {
     }
 
     @Scheduled(fixedDelayString = "${app.partidos.revision-plazos:30s}")
+
+    @SchedulerLock(name = "aviso-checkin-discord", lockAtLeastFor = "PT5S")
     void programada() {
         if (activo) {
             avisarAbiertas(Instant.now(clock));

@@ -8,6 +8,7 @@ import com.hydra.pica.plataforma_pica.billetera.repository.RetiroCriptoRepositor
 import com.hydra.pica.plataforma_pica.common.config.CriptoConfig.RetirosCriptoProperties;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -33,6 +34,8 @@ public class DevolucionRetirosCripto {
     private boolean activa = true;
 
     @Scheduled(fixedDelayString = "${app.cripto.retiros.revision:60s}")
+
+    @SchedulerLock(name = "devolucion-retiros-cripto", lockAtLeastFor = "PT5S")
     void programada() {
         if (activa && retiros.habilitados()) {
             resolverVencidos();
