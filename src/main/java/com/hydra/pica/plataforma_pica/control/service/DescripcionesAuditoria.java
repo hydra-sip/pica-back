@@ -16,7 +16,7 @@ import org.springframework.stereotype.Component;
 /**
  * El nombre de lo que toca cada registro de la auditoría (HU-704): el torneo, la rifa, el usuario... Se busca al leer
  * la página, con una consulta por tipo de entidad, así sirve también para los registros viejos. Va por SQL para
- * encontrar también lo dado de baja (el {@code @SQLRestriction} de Usuario lo escondería). Lo que no se encuentra
+ * encontrar también lo dado de baja (el filtro de Usuario lo escondería). Lo que no se encuentra
  * queda sin descripción.
  */
 @Component

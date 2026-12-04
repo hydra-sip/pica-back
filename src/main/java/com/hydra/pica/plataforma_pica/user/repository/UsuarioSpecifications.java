@@ -15,7 +15,7 @@ import jakarta.persistence.criteria.Root;
 import jakarta.persistence.criteria.Subquery;
 import org.springframework.data.jpa.domain.Specification;
 
-/** `eliminado_en IS NULL` ya lo impone {@code @SQLRestriction} en {@link Usuario}. */
+/** `eliminado_en IS NULL` ya lo impone el filtro {@link Usuario#SOLO_VIVOS}: la consulta parte de Usuario. */
 public final class UsuarioSpecifications {
 
     private UsuarioSpecifications() {
