@@ -9,6 +9,7 @@ resources:
   - namespace.yaml
   - config.yaml
   - postgres.yaml
+  - tls-artemis.yaml
   - artemis.yaml
   - api.yaml
   - web.yaml

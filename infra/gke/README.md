@@ -13,7 +13,7 @@ Internet ─► Traefik ×2 (LB, el del TPI) ─┬─ /api, /ws, /oauth2, /.wel
 
 | Carpeta | Qué es |
 |---|---|
-| `base/` | Lo común: la API, el front, Postgres (CloudNativePG), Artemis, el Ingress y las NetworkPolicies, en el namespace `pica` |
+| `base/` | Lo común: la API, el front, Postgres (CloudNativePG), Artemis con su certificado, el Ingress y las NetworkPolicies, en el namespace `pica` |
 | `local/` | Para kind, con la imagen armada en la máquina |
 | `gke/` | Para GKE: Cloud Storage, Workload Identity, certificado, KEDA (`escalado.yaml`) y el PodMonitor |
 
@@ -33,6 +33,7 @@ Cada servicio tiene al menos 2 réplicas, repartidas en nodos distintos cuando s
 
 - **Postgres:** un `Cluster` de CloudNativePG con un primario y una réplica, con replicación asíncrona por streaming. Si se cae el primario, el operador promueve la réplica (unos 10 s) y el Service `pica-db-rw`, que es el que usa la API, pasa a apuntarle. El primario viejo vuelve como réplica. Quién es el primario lo guarda Kubernetes (etcd, que ya tiene quórum): por eso alcanzan 2 instancias, sin la votación de 3 de Redis Sentinel o RabbitMQ. La réplica es asíncrona porque con 2 la síncrona frenaría las escrituras si se cae la réplica; en producción irían 3 con confirmación de al menos una.
 - **Artemis:** un StatefulSet de 2 brokers en cluster (`--clustered`, conectores estáticos). Los dos atienden y se reenvían los mensajes que tienen suscriptores del otro lado. Si se cae uno, el relay de la API se reconecta al otro por el Service. No guardan nada: son eventos en vivo.
+  - **Con TLS (PICA-526):** el STOMP de la API (61613) y el cluster entre brokers (61616) van cifrados. cert-manager arma una CA del namespace y firma el certificado de Artemis (`base/tls-artemis.yaml`); la API confía solo en esa CA. Dura 90 días y cert-manager lo renueva solo, pero Artemis no lo vuelve a leer: después de una renovación, `kubectl -n pica rollout restart statefulset/artemis`.
 - **API, web y Traefik:** 2 réplicas o más (la API, hasta 6 con KEDA).
 
 ## Probar en la máquina (kind, sin costo)

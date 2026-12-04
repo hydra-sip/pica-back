@@ -57,23 +57,50 @@ spec:
         - name: artemis
           image: apache/activemq-artemis:2.44.0-alpine
           # «artemis create» arma el broker en cada arranque: en cluster, con los otros brokers como conectores
+          # (node0, node1…). Sin los acceptors de AMQP, HornetQ y MQTT, que PICA no usa.
+          # broker.properties le pone encima TLS (PICA-526) a los dos acceptors (stomp, el de la API, y artemis, el del
+          # cluster) y a los conectores hacia los otros brokers, que comprueban el nombre del certificado. Los
+          # acceptors escuchan en 0.0.0.0 y no en el nombre del pod: al cambiar de nodo, ese nombre puede seguir
+          # resolviendo un rato a la IP vieja y el broker no arrancaba («Address not available»).
           command:
             - bash
             - -c
             - |
               yo=$(hostname)
-              otros=""
+              otros=""; conectores="artemis"; n=0
               for i in $(seq 0 $((REPLICAS - 1))); do
-                [ "artemis-$i" = "$yo" ] || otros="$otros${otros:+,}tcp://artemis-$i.artemis-cluster:61616"
+                [ "artemis-$i" = "$yo" ] && continue
+                otros="$otros${otros:+,}tcp://artemis-$i.artemis-cluster:61616"
+                conectores="$conectores node$n"; n=$((n + 1))
               done
               export EXTRA_ARGS="--clustered --host $yo.artemis-cluster --staticCluster $otros \
-                --cluster-user pica --cluster-password $ARTEMIS_PASSWORD --message-load-balancing ON_DEMAND --no-autotune"
-              exec /docker-run.sh run
+                --cluster-user pica --cluster-password $ARTEMIS_PASSWORD --message-load-balancing ON_DEMAND --no-autotune \
+                --no-amqp-acceptor --no-hornetq-acceptor --no-mqtt-acceptor"
+              tls=/etc/artemis-tls
+              {
+                for a in artemis stomp; do
+                  echo "acceptorConfigurations.$a.params.host=0.0.0.0"
+                  echo "acceptorConfigurations.$a.params.sslEnabled=true"
+                  echo "acceptorConfigurations.$a.params.keyStoreType=PKCS12"
+                  echo "acceptorConfigurations.$a.params.keyStorePath=$tls/keystore.p12"
+                  echo "acceptorConfigurations.$a.params.keyStorePassword=$KEYSTORE_CLAVE"
+                done
+                for c in $conectores; do
+                  echo "connectorConfigurations.$c.params.sslEnabled=true"
+                  echo "connectorConfigurations.$c.params.verifyHost=true"
+                  echo "connectorConfigurations.$c.params.trustStoreType=PKCS12"
+                  echo "connectorConfigurations.$c.params.trustStorePath=$tls/truststore.p12"
+                  echo "connectorConfigurations.$c.params.trustStorePassword=$KEYSTORE_CLAVE"
+                done
+              } > /tmp/broker.properties
+              exec /docker-run.sh run --properties /tmp/broker.properties
           env:
             - { name: REPLICAS, value: "2" }
             - { name: ARTEMIS_USER, value: pica }
             - name: ARTEMIS_PASSWORD
               valueFrom: { secretKeyRef: { name: pica-secretos, key: APP_REALTIME_RELAY_CLAVE } }
+            - name: KEYSTORE_CLAVE
+              valueFrom: { secretKeyRef: { name: artemis-keystore, key: clave } }
             # la imagen trae -Xms512M: el mínimo y el máximo juntos, si no la JVM no arranca
             - { name: JAVA_ARGS_APPEND, value: "-Xms256m -Xmx256m" }
           ports:
@@ -89,6 +116,8 @@ spec:
           volumeMounts:
             - { name: instancia, mountPath: /var/lib/artemis-instance }
             - { name: tmp, mountPath: /tmp }
+            # el certificado de cert-manager (tls-artemis.yaml)
+            - { name: tls, mountPath: /etc/artemis-tls, readOnly: true }
           readinessProbe:
             tcpSocket: { port: stomp }
             periodSeconds: 5
@@ -98,6 +127,8 @@ spec:
       volumes:
         - name: instancia
           emptyDir: {}
+        - name: tls
+          secret: { secretName: artemis-tls }
         - name: tmp
           emptyDir: {}
 ---

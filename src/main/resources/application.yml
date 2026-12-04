@@ -181,6 +181,9 @@ app:
       puerto: ${APP_REALTIME_RELAY_PUERTO:61613}
       usuario: ${APP_REALTIME_RELAY_USUARIO:guest}
       clave: ${APP_REALTIME_RELAY_CLAVE:guest}
+      # STOMP con TLS (PICA-526): la CA que firma el certificado de Artemis, en PEM (file:/... o classpath:...)
+      tls: ${APP_REALTIME_RELAY_TLS:false}
+      ca: ${APP_REALTIME_RELAY_CA:}
   # Los archivos que se suben (PICA-200): local, en una carpeta, o supabase, en un bucket privado de Storage
   almacenamiento:
     tipo: ${APP_ALMACENAMIENTO_TIPO:local}

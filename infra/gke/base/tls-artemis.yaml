@@ -1,0 +1,68 @@
+# TLS entre la API y Artemis y entre los brokers (PICA-526). cert-manager arma una CA propia del namespace y con
+# ella firma el certificado de Artemis. La API confía solo en esa CA (ca.crt del Secret artemis-tls).
+# cert-manager lo instalan levantar.sh y kind.sh. Renueva el certificado solo, pero Artemis no lo vuelve a leer en
+# caliente: después de una renovación, kubectl -n pica rollout restart statefulset/artemis (va de a un broker).
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: pica-autofirmado
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: pica-ca
+spec:
+  isCA: true
+  commonName: pica-ca
+  secretName: pica-ca
+  duration: 87600h   # 10 años
+  privateKey: { algorithm: ECDSA, size: 256 }
+  issuerRef: { name: pica-autofirmado, kind: Issuer }
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: pica-ca
+spec:
+  ca:
+    secretName: pica-ca
+---
+# Los nombres con los que se llega a cada broker: el Service (la API) y el nombre fijo de cada uno (el cluster).
+# Con más réplicas de Artemis hay que sumar artemis-N.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: artemis-tls
+spec:
+  secretName: artemis-tls
+  duration: 2160h      # 90 días
+  renewBefore: 360h    # 15 días antes
+  dnsNames:
+    - artemis
+    - artemis.pica.svc
+    - artemis.pica.svc.cluster.local
+    - artemis-0.artemis-cluster
+    - artemis-0.artemis-cluster.pica.svc
+    - artemis-0.artemis-cluster.pica.svc.cluster.local
+    - artemis-1.artemis-cluster
+    - artemis-1.artemis-cluster.pica.svc
+    - artemis-1.artemis-cluster.pica.svc.cluster.local
+  usages: [server auth, client auth]
+  issuerRef: { name: pica-ca, kind: Issuer }
+  # Artemis lee PKCS12: cert-manager deja keystore.p12 (el certificado y su clave) y truststore.p12 (la CA)
+  keystores:
+    pkcs12:
+      create: true
+      profile: Modern2023
+      passwordSecretRef: { name: artemis-keystore, key: clave }
+---
+# La clave de los .p12. No protege nada: el mismo Secret artemis-tls tiene la clave privada en PEM (tls.key). Está
+# porque PKCS12 la pide.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: artemis-keystore
+stringData:
+  clave: pica-artemis-keystore

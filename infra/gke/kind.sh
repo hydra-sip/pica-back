@@ -12,6 +12,7 @@ source "$(dirname "$0")/comun.sh"
 CLUSTER=pica
 PUERTO=${PICA_PUERTO:-8090}
 TRAEFIK_VERSION=42.3.2   # la del TPI (pilar3-servicios-base.yml)
+CERT_MANAGER_VERSION=v1.21.3   # la misma que levantar.sh
 export KUBECONFIG=$DIR/.kubeconfig-kind
 
 case ${1:-desplegar} in
@@ -49,11 +50,15 @@ echo "   listo"
 paso "3. La imagen de la API"
 kind load docker-image pica-back:gke-local --name $CLUSTER
 
-paso "4. Secretos y el operador de la base (CloudNativePG)"
+paso "4. Secretos, el operador de la base (CloudNativePG) y cert-manager (el TLS de Artemis)"
 secretos "$DIR/.secretos-kind"
 usuario_base
 operador_postgres
 echo "   CloudNativePG listo"
+helm repo add jetstack https://charts.jetstack.io >/dev/null 2>&1 || true
+helm upgrade --install cert-manager jetstack/cert-manager --version $CERT_MANAGER_VERSION -n cert-manager \
+  --create-namespace --set crds.enabled=true --wait >/dev/null
+echo "   cert-manager listo"
 
 paso "5. PICA (local/)"
 kubectl apply -k "$DIR/local"
