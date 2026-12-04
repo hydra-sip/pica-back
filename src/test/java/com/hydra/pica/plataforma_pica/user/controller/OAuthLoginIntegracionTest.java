@@ -11,15 +11,21 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.time.Instant;
+import java.time.LocalDate;
 
 import com.hydra.pica.plataforma_pica.TestcontainersConfiguration;
 import com.hydra.pica.plataforma_pica.common.error.ApiException;
 import com.hydra.pica.plataforma_pica.common.error.CodigoError;
+import com.hydra.pica.plataforma_pica.common.email.EmailService;
 import com.hydra.pica.plataforma_pica.common.security.OAuthCodeStore;
+import com.hydra.pica.plataforma_pica.user.domain.TipoDoc;
 import com.hydra.pica.plataforma_pica.user.domain.EstadoUsuario;
 import com.hydra.pica.plataforma_pica.user.domain.Usuario;
 import com.hydra.pica.plataforma_pica.user.repository.UsuarioRepository;
 import com.hydra.pica.plataforma_pica.user.service.AuthService;
+import com.hydra.pica.plataforma_pica.user.service.DatosPersona;
+import com.hydra.pica.plataforma_pica.user.service.NuevoUsuario;
+import com.hydra.pica.plataforma_pica.user.service.UsuarioService;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -29,6 +35,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 // El application.yml de test no trae la registración de Google: sin esto no se arma el oauth2Login
@@ -45,6 +52,10 @@ class OAuthLoginIntegracionTest {
     @Autowired private AuthService authService;
     @Autowired private UsuarioRepository usuarioRepository;
     @Autowired private OAuthCodeStore oAuthCodeStore;
+    @Autowired private UsuarioService usuarioService;
+
+    // el registro manda el mail de verificación
+    @MockitoBean private EmailService emailService;
 
     @Test
     @DisplayName("Flujo completo Google Login: procesar usuario nuevo, generar código y canjearlo por tokens")
@@ -101,6 +112,27 @@ class OAuthLoginIntegracionTest {
                         .param("error", "access_denied")
                         .param("state", "cualquiera"))
                 .andExpect(redirectedUrl("http://localhost:5173/oauth/callback?error=NO_AUTENTICADO"));
+    }
+
+    @Test
+    @DisplayName("Pre-registro con un mail ajeno: cuando el dueño entra con Google, la clave del que lo registró ya no sirve")
+    void preRegistroConMailAjenoPierdeLaClave() throws Exception {
+        String email = "victima.preregistro@example.com";
+        Usuario preRegistrado = usuarioService.crear(NuevoUsuario.autoRegistro("preregistro", email, "ClaveDelOtro1",
+                new DatosPersona(TipoDoc.DNI, "40111222", "Otro", "Nombre", LocalDate.of(1990, 1, 1), null, null)));
+        assertThat(preRegistrado.getEstado()).isEqualTo(EstadoUsuario.PENDIENTE_VERIFICACION);
+
+        Usuario vinculado = authService.procesarLoginGoogle("sub-google-6006", email, true, "Dueño", "DelMail");
+
+        assertThat(vinculado.getId()).isEqualTo(preRegistrado.getId());
+        assertThat(usuarioRepository.findById(vinculado.getId()).orElseThrow().getPasswordHash()).isNull();
+        mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"identificador": "%s", "password": "ClaveDelOtro1"}
+                                """.formatted(email)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.codigo").value("CREDENCIALES_INVALIDAS"));
     }
 
     @Test

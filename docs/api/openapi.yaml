@@ -189,7 +189,9 @@ paths:
         mail verificado) y redirige a `{APP_WEB_URL}/oauth/callback?code=`. El front canjea ese
         código acá. Dura 60 s, un solo uso. El JWT nunca va en la URL. 400 `CODIGO_INVALIDO`.
         403 `USUARIO_BLOQUEADO`.
-        Vincular por email o crear exige que Google haya verificado el mail. Si el login falla antes
+        Vincular por email o crear exige que Google haya verificado el mail. Si la cuenta de ese mail
+        todavía no lo tenía verificado, al vincularla se le borra la contraseña y se cierran sus sesiones:
+        la había elegido quien la registró, que pudo no ser el dueño del mail. Si el login falla antes
         del canje, redirige a `{APP_WEB_URL}/oauth/callback?error=` con el código:
         `NO_AUTENTICADO` (cancelado en Google), `EMAIL_NO_VERIFICADO` (Google no verificó el mail),
         `CREDENCIALES_INVALIDAS` (el usuario de ese mail ya tiene otra cuenta de Google),

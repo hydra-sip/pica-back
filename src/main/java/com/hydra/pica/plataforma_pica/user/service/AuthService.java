@@ -71,13 +71,23 @@ public class AuthService {
                 throw credencialesInvalidas();
             }
             usuario.setGoogleSub(googleSub);
-            if (!usuario.isEmailVerificado()) {
+            // Con el mail sin verificar nadie había probado ser su dueño: la clave la eligió quien registró la
+            // cuenta, que pudo usar un mail ajeno. Google acaba de probarlo, así que la cuenta pasa a él sin esa
+            // clave (si quiere una, la define desde su perfil) y sin las sesiones que hubiera.
+            boolean sinVerificar = !usuario.isEmailVerificado();
+            if (sinVerificar) {
                 usuario.setEmailVerificado(true);
+                usuario.setPasswordHash(null);
             }
             if (usuario.getEstado() == EstadoUsuario.PENDIENTE_VERIFICACION) {
                 usuario.setEstado(EstadoUsuario.ACTIVO);
             }
-            return usuarioRepository.save(usuario);
+            // flush antes de cerrar las sesiones: si no, el UPDATE del usuario pisaría la versión de sesión nueva
+            Usuario vinculado = usuarioRepository.saveAndFlush(usuario);
+            if (sinVerificar) {
+                cerrarSesiones(vinculado.getId());
+            }
+            return vinculado;
         }
 
         return usuarioService.crear(NuevoUsuario.desdeGoogle(email, googleSub, nombres, apellidos));
