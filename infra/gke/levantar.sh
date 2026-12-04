@@ -30,7 +30,7 @@ BUCKET=$P-pica-archivos
 CUENTA=pica-api@$P.iam.gserviceaccount.com
 export KUBECONFIG=$DIR/.kubeconfig-gke
 APROBAR=()
-[[ ${1:-} == --si ]] && APROBAR=(-auto-approve)
+[[ ${1:-} == --si ]] && APROBAR=(-input=false -auto-approve)
 
 for c in gcloud kubectl helm git openssl curl; do command -v $c >/dev/null || { echo "falta $c"; exit 1; }; done
 [ -d "$TPI_REPO/.git" ] || { echo "no está el repo del TPI en $TPI_REPO (TPI_REPO)"; exit 1; }
@@ -43,9 +43,9 @@ git -C "$TPI_REPO" archive origin/main pilar2/k8s/monitoreo pilar3/infra pilar3/
 paso "1. Cluster «blockchain» en $P"
 if [ -z "$(gcloud container clusters list --project $P --filter=name=blockchain --format='value(name)')" ]; then
   [ -x "$TOFU" ] || { echo "falta OpenTofu en $TOFU (TOFU)"; exit 1; }
-  echo "   no existe: lo creo con pilar3/infra del TPI (~10 min)${APROBAR:+}"
+  echo "   no existe: lo creo con pilar3/infra del TPI (~10 min)"
   (cd "$TPI/pilar3/infra" && "$TOFU" init -reconfigure -input=false -backend-config="bucket=$P-tfstate" >/dev/null &&
-   TF_VAR_proyecto=$P "$TOFU" apply -input=false "${APROBAR[@]}")
+   TF_VAR_proyecto=$P "$TOFU" apply "${APROBAR[@]}")
 else
   echo "   ya existe"
 fi
