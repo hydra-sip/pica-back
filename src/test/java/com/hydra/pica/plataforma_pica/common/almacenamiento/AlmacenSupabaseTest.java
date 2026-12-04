@@ -35,7 +35,8 @@ class AlmacenSupabaseTest {
         RestClient.Builder builder = RestClient.builder();
         supabase = MockRestServiceServer.bindTo(builder).build();
         almacen = new AlmacenSupabase(new AlmacenamientoProperties("supabase", null,
-                new AlmacenamientoProperties.Supabase("https://proyecto.supabase.co/", "clave", "reglamentos")), builder);
+                new AlmacenamientoProperties.Supabase("https://proyecto.supabase.co/", "clave", "reglamentos"), null),
+                builder);
     }
 
     @Test

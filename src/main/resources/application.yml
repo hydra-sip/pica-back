@@ -172,6 +172,8 @@ app:
       url: ${APP_ALMACENAMIENTO_SUPABASE_URL:}        # https://<proyecto>.supabase.co
       clave: ${APP_ALMACENAMIENTO_SUPABASE_CLAVE:}    # service_role: no sale del back
       bucket: ${APP_ALMACENAMIENTO_SUPABASE_BUCKET:reglamentos}
+    gcs:
+      bucket: ${APP_ALMACENAMIENTO_GCS_BUCKET:}       # en GKE, con Workload Identity (PICA-517)
   admin:
     username: ${ADMIN_USERNAME:admin}
     email: ${ADMIN_EMAIL:admin@pica.local}
