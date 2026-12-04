@@ -39,6 +39,13 @@ spec:
     spec:
       # sin token de la API de Kubernetes: los brokers no la usan (PICA-521)
       automountServiceAccountToken: false
+      # Sin root y con lo mínimo (PICA-523). El usuario va en números: la imagen dice «artemis» y con un nombre el
+      # kubelet no puede comprobar runAsNonRoot. 1001 es el uid de artemis en la imagen.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        runAsGroup: 1001
+        seccompProfile: { type: RuntimeDefault }
       affinity:
         podAntiAffinity:
           preferredDuringSchedulingIgnoredDuringExecution:
@@ -72,12 +79,27 @@ spec:
           ports:
             - { name: stomp, containerPort: 61613 }
             - { name: core, containerPort: 61616 }
+          # los puertos son mayores a 1024: no hace falta ninguna capability para escucharlos
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+            readOnlyRootFilesystem: true
+          # el disco es de solo lectura: «artemis create» arma el broker en /var/lib/artemis-instance en cada
+          # arranque, y la JVM escribe en /tmp
+          volumeMounts:
+            - { name: instancia, mountPath: /var/lib/artemis-instance }
+            - { name: tmp, mountPath: /tmp }
           readinessProbe:
             tcpSocket: { port: stomp }
             periodSeconds: 5
           resources:
             requests: { cpu: 100m, memory: 384Mi }
             limits: { memory: 512Mi }
+      volumes:
+        - name: instancia
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget
