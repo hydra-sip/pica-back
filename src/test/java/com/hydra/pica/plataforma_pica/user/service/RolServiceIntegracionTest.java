@@ -51,7 +51,7 @@ class RolServiceIntegracionTest {
 
     private static final String[] PERMISOS_SOPORTE = {
             "CANCELACION_REVISAR", "RECLAMO_RESOLVER", "AUDITORIA_VER", "USUARIO_VER", "USUARIO_BLOQUEAR",
-            "ALERTA_FRAUDE_REVISAR"};
+            "ALERTA_FRAUDE_REVISAR", "RIFA_ADMINISTRAR"};
 
     private static final FiltroRoles SIN_FILTRO = new FiltroRoles(null, null, null);
     private static final PageRequest PRIMERA_PAGINA = PageRequest.of(0, 20, Sort.by("id"));
