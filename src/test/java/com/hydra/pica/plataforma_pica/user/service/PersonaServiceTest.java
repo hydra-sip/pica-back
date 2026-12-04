@@ -104,19 +104,20 @@ class PersonaServiceTest {
     }
 
     @Test
-    @DisplayName("Existe con datos distintos: la devuelve igual y solo deja un aviso en el log")
-    void existeConDatosDistintosSoloLoguea() {
+    @DisplayName("Existe con datos distintos: 409 PERSONA_NO_COINCIDE sin decir cuál, no la toca y deja un aviso en el log")
+    void existeConDatosDistintosRechaza() {
         Persona existente = personaActiva("Juan", "Pérez");
         when(personaRepository.findByDocumentoIncluyendoEliminadas("DNI", "30123456"))
                 .thenReturn(Optional.of(existente));
         DatosPersona otros = new DatosPersona(
                 TipoDoc.DNI, "30123456", "Juan", "Peres", LocalDate.of(1991, 1, 1), null, null);
 
-        Persona resultado = personaService.buscarOCrear(otros);
-
-        assertThat(resultado).isSameAs(existente);
+        assertThatThrownBy(() -> personaService.buscarOCrear(otros))
+                .isInstanceOfSatisfying(ConflictoException.class, e -> {
+                    assertThat(e.getCodigo()).isEqualTo(CodigoError.PERSONA_NO_COINCIDE);
+                    assertThat(e.getMessage()).doesNotContain("apellidos", "fechaNacimiento");
+                });
         assertThat(existente.getApellidos()).isEqualTo("Pérez");
-        assertThat(existente.getFechaNacimiento()).isEqualTo(LocalDate.of(1990, 5, 20));
         verify(personaRepository, never()).saveAndFlush(any());
         assertThat(logs.list)
                 .filteredOn(e -> e.getLevel() == Level.WARN)
@@ -125,6 +126,42 @@ class PersonaServiceTest {
                 .asString()
                 .contains("DNI 30123456", "apellidos", "fechaNacimiento")
                 .doesNotContain("nombres");
+    }
+
+    @Test
+    @DisplayName("Solo la fecha distinta también se rechaza: con el documento y el nombre no alcanza")
+    void soloLaFechaDistintaRechaza() {
+        when(personaRepository.findByDocumentoIncluyendoEliminadas("DNI", "30123456"))
+                .thenReturn(Optional.of(personaActiva("Juan", "Pérez")));
+        DatosPersona otraFecha = new DatosPersona(
+                TipoDoc.DNI, "30123456", "Juan", "Pérez", LocalDate.of(1990, 5, 21), null, null);
+
+        assertThatThrownBy(() -> personaService.buscarOCrear(otraFecha))
+                .isInstanceOf(ConflictoException.class)
+                .extracting("codigo").isEqualTo(CodigoError.PERSONA_NO_COINCIDE);
+    }
+
+    @Test
+    @DisplayName("Mayúsculas, tildes y espacios de más no cuentan como diferencia")
+    void mayusculasTildesYEspaciosNoCuentan() {
+        Persona existente = personaActiva("María José", "Pérez");
+        when(personaRepository.findByDocumentoIncluyendoEliminadas("DNI", "30123456"))
+                .thenReturn(Optional.of(existente));
+        DatosPersona escrito = new DatosPersona(
+                TipoDoc.DNI, "30123456", " maria  JOSE", "PEREZ ", LocalDate.of(1990, 5, 20), null, null);
+
+        assertThat(personaService.buscarOCrear(escrito)).isSameAs(existente);
+    }
+
+    @Test
+    @DisplayName("Si el admin no cargó la fecha de nacimiento, se compara solo el nombre")
+    void sinFechaGuardadaComparaElNombre() {
+        Persona existente = personaActiva("Juan", "Pérez");
+        existente.setFechaNacimiento(null);
+        when(personaRepository.findByDocumentoIncluyendoEliminadas("DNI", "30123456"))
+                .thenReturn(Optional.of(existente));
+
+        assertThat(personaService.buscarOCrear(JUAN)).isSameAs(existente);
     }
 
     @Test

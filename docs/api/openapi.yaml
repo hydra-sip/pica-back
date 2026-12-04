@@ -78,8 +78,12 @@ paths:
       description: >-
         Crea la persona (o la vincula si ya existe una activa con ese documento) y el usuario
         PARTICIPANTE en `PENDIENTE_VERIFICACION`. Manda el mail de verificación (en dev lo loguea).
+        Para vincularse a una persona que ya existe, nombre, apellido y fecha de nacimiento (si la tiene)
+        tienen que coincidir, sin distinguir mayúsculas, tildes ni espacios de más.
         Por dentro: `UsuarioService.crear(NuevoUsuario.autoRegistro(...))`.
-        409: `USERNAME_DUPLICADO`, `EMAIL_DUPLICADO`, `PERSONA_INACTIVA`, `PERSONA_CON_USUARIO`.
+        409: `USERNAME_DUPLICADO`, `EMAIL_DUPLICADO`, `PERSONA_INACTIVA`, `PERSONA_CON_USUARIO`,
+        `PERSONA_NO_COINCIDE` (ya hay una persona con ese documento y los datos no coinciden; no dice cuál,
+        lo revisa un administrador).
       requestBody: {$ref: '#/components/requestBodies/Registro'}
       responses:
         '201': {description: Creado, content: {application/json: {schema: {$ref: '#/components/schemas/IdResponse'}}}}
@@ -4280,7 +4284,8 @@ components:
         CANCELACION_NO_ENCONTRADA 404 · CANCELACION_PROPIA 409 (quien revisa organiza el torneo) ·
         CANCELACION_YA_RESUELTA 409 (ya se aprobó, rechazó o fue automática; trae `estado`).
         Negocio (409): USERNAME_DUPLICADO · EMAIL_DUPLICADO · DOCUMENTO_DUPLICADO · ROL_DUPLICADO ·
-        PERSONA_INACTIVA · PERSONA_CON_USUARIO · DOCUMENTO_NO_EDITABLE · ROL_INACTIVO · USUARIO_NO_ACTIVO ·
+        PERSONA_INACTIVA · PERSONA_CON_USUARIO · PERSONA_NO_COINCIDE (registro con el documento de una persona
+        cuyos datos no coinciden) · DOCUMENTO_NO_EDITABLE · ROL_INACTIVO · USUARIO_NO_ACTIVO ·
         USUARIO_YA_BLOQUEADO · RIFA_NO_EDITABLE (solo se modifica en BORRADOR) ·
         RIFA_INCOMPLETA (le falta algo para publicarse) ·
         TORNEO_NO_ADMITE_RIFA (la rifa va con un torneo en borrador o con la inscripción abierta o cerrada) ·
@@ -4376,7 +4381,7 @@ components:
              TOKEN_EXPIRADO, TOKEN_USADO, CODIGO_INVALIDO, PASSWORD_ACTUAL_INCORRECTA,
              DEMASIADOS_INTENTOS,
              USERNAME_DUPLICADO, EMAIL_DUPLICADO, DOCUMENTO_DUPLICADO, ROL_DUPLICADO,
-             PERSONA_INACTIVA, PERSONA_CON_USUARIO, DOCUMENTO_NO_EDITABLE, ROL_INACTIVO, USUARIO_NO_ACTIVO,
+             PERSONA_INACTIVA, PERSONA_CON_USUARIO, PERSONA_NO_COINCIDE, DOCUMENTO_NO_EDITABLE, ROL_INACTIVO, USUARIO_NO_ACTIVO,
              USUARIO_YA_BLOQUEADO, BLOQUEO_POR_ENDPOINT_PROPIO, RIFA_NO_EDITABLE, RIFA_INCOMPLETA, TORNEO_NO_ADMITE_RIFA, TORNEO_NO_EDITABLE,
              TORNEO_INCOMPLETO, TORNEO_NO_REPROGRAMABLE, REPROGRAMACION_EN_CURSO, PLAZO_RECHAZO_VENCIDO,
              INSCRIPCION_POSTERIOR_A_REPROGRAMACION,

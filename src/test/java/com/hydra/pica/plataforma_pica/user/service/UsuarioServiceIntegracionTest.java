@@ -90,6 +90,30 @@ class UsuarioServiceIntegracionTest {
     }
 
     @Test
+    void registroConElDocumentoDeUnaPersonaDelAdminSoloSeVinculaSiCoincidenLosDatos() {
+        // el admin cargó a la persona (con domicilio y teléfono) y todavía no tiene usuario
+        Persona cargada = new Persona();
+        cargada.setTipoDoc("DNI");
+        cargada.setNroDoc("31222333");
+        cargada.setNombres("Lucía");
+        cargada.setApellidos("Gómez");
+        cargada.setFechaNacimiento(LocalDate.of(1995, 3, 8));
+        cargada.setDomicilioPostal("Calle Falsa 123");
+        cargada.setTelefono("1144445555");
+        cargada.setEstado(EstadoGeneral.ACTIVO);
+        cargada = personaRepository.saveAndFlush(cargada);
+
+        assertThatThrownBy(() -> usuarioService.crear(NuevoUsuario.autoRegistro("intruso", "intruso@example.com",
+                "Pica2026", new DatosPersona(TipoDoc.DNI, "31222333", "Otro", "Nombre", LocalDate.of(2000, 1, 1),
+                        null, null))))
+                .extracting("codigo").isEqualTo(CodigoError.PERSONA_NO_COINCIDE);
+
+        Usuario lucia = usuarioService.crear(NuevoUsuario.autoRegistro("lgomez", "lucia@example.com", "Pica2026",
+                new DatosPersona(TipoDoc.DNI, "31222333", "lucia", "GOMEZ", LocalDate.of(1995, 3, 8), null, null)));
+        assertThat(lucia.getPersona().getId()).isEqualTo(cargada.getId());
+    }
+
+    @Test
     void usernameDeUnUsuarioEliminadoNoSePuedeReutilizar() {
         Usuario creado = usuarioService.crear(NuevoUsuario.autoRegistro("jperez", "juan@example.com", "Pica2026",
                 new DatosPersona(TipoDoc.DNI, "30123456", "Juan", "Pérez", null, null, null)));
