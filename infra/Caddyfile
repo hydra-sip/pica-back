@@ -10,6 +10,6 @@
 
 	# El resto es la web (nginx ya devuelve index.html en las rutas de React)
 	handle {
-		reverse_proxy web:80
+		reverse_proxy web:8080
 	}
 }
