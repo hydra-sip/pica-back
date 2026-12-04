@@ -1,5 +1,6 @@
 package com.hydra.pica.plataforma_pica.billetera.repository;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -19,6 +20,10 @@ public interface RetiroCriptoRepository extends JpaRepository<RetiroCripto, Long
     List<RetiroCripto> findByUsuarioIdAndEstadoOrderByIdDesc(Long usuarioId, EstadoRetiroCripto estado);
 
     boolean existsByHash(String hash);
+
+    /** Lo que el usuario ya retiró o tiene por cobrar en la wallet, en pesos; los permisos devueltos no cuentan. */
+    @Query("SELECT COALESCE(SUM(r.montoPesos), 0) FROM RetiroCripto r WHERE r.usuario.id = :usuarioId AND r.estado <> 'DEVUELTO'")
+    BigDecimal totalNoDevueltoDe(@Param("usuarioId") Long usuarioId);
 
     /** Los pendientes que vencieron antes de {@code limite}: la devolución automática los revisa en la cadena. */
     @Query("SELECT r.id FROM RetiroCripto r WHERE r.estado = 'PENDIENTE' AND r.venceEn < :limite ORDER BY r.id")

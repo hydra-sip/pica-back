@@ -32,6 +32,21 @@ final class BalanceCero {
     }
 
     /**
+     * Como {@link #cargar}, pero el saldo entra por una carga cripto acreditada: es lo único que se puede retirar a la
+     * wallet. La carga queda atada al movimiento de la carga, como las de verdad.
+     */
+    static void cargarConCripto(JdbcTemplate jdbc, Long usuario, String monto) {
+        cargar(jdbc, usuario, monto);
+        jdbc.update("""
+                INSERT INTO carga_cripto (referencia, usuario_id, monto_pesos, monto_wei, estado, hash, pagador, movimiento_id)
+                SELECT '0x' || md5(random()::text) || md5(random()::text), ?, ?, 1, 'ACREDITADA',
+                       '0x' || md5(random()::text) || md5(random()::text), '0x' || repeat('0', 40), m.id
+                FROM movimiento m JOIN billetera b ON b.id = m.billetera_id
+                WHERE b.usuario_id = ? ORDER BY m.id DESC LIMIT 1
+                """, usuario, new BigDecimal(monto), usuario);
+    }
+
+    /**
      * Las billeteras de esos usuarios, la de la plataforma y las custodias donde pagaron cierran contra sus movimientos.
      */
     static void assertCierra(ControlDeBalance control, JdbcTemplate jdbc, EntityManager entityManager,
