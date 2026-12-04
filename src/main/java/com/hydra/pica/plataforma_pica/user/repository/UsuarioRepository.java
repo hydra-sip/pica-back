@@ -22,6 +22,22 @@ public interface UsuarioRepository extends
         JpaRepository<Usuario, Long>, JpaSpecificationExecutor<Usuario>, UsuarioAdminRepositoryCustom,
         VersionesDeSesion {
 
+    /**
+     * Por id, sin los dados de baja (PICA-503). El filtro {@link Usuario#SOLO_VIVOS} no se aplica al buscar por clave,
+     * así que va como consulta, que sí lo aplica: no se puede designar, invitar ni operar sobre un dado de baja.
+     */
+    @Override
+    @Query("select u from Usuario u where u.id = :id")
+    Optional<Usuario> findById(@Param("id") Long id);
+
+    @Override
+    @Query("select count(u) > 0 from Usuario u where u.id = :id")
+    boolean existsById(@Param("id") Long id);
+
+    @Override
+    @Query("select u from Usuario u where u.id in :ids")
+    List<Usuario> findAllById(@Param("ids") Iterable<Long> ids);
+
     /** La persona viaja en la misma consulta (relación a uno: no rompe la paginación). */
     @Override
     @EntityGraph(attributePaths = "persona")
