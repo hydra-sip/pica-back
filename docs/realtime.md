@@ -193,6 +193,8 @@ Para cumplir el Criterio 4 de la HU-305 (*"Simular una desconexión momentánea 
 1. **Suscripción directa con snapshot inicial (`@SubscribeMapping`):**
    - Cuando un cliente se suscribe a `/app/torneos/{id}`, el servidor le responde inmediatamente en su canal privado con el estado actual del torneo (`SYNC`).
    - Cuando se suscribe a `/app/rifas/{id}`, recibe el snapshot actual de la rifa.
+   - Un torneo o una rifa en borrador, dados de baja o que no existen no devuelven nada (ni snapshot ni error): la
+     conexión no pide sesión y muestra lo mismo que el HTTP público.
 2. **Petición explícita de resincronización (`@MessageMapping`):**
    - El cliente puede enviar un frame a `/app/torneos/{id}/sync` o `/app/rifas/{id}/sync` en cualquier momento tras reconectar la conexión de red.
 

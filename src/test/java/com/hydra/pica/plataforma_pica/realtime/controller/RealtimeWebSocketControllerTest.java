@@ -29,6 +29,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -68,7 +69,7 @@ class RealtimeWebSocketControllerTest {
     @Test
     @DisplayName("Suscripción o sincronización de torneo devuelve estado completo para reconexión")
     void sincronizarTorneoDevuelveEstadoCompleto() {
-        when(torneoRepository.findById(1L)).thenReturn(Optional.of(torneo));
+        when(torneoRepository.findByIdAndEliminadoEnIsNull(1L)).thenReturn(Optional.of(torneo));
         when(bracketService.ver(1L)).thenReturn(bracket);
         when(pozoTorneoService.calcularPozo(1L)).thenReturn(new BigDecimal("75000.00"));
 
@@ -89,7 +90,7 @@ class RealtimeWebSocketControllerTest {
     @Test
     @DisplayName("Suscripción o sincronización de rifa devuelve números vendidos y pozo")
     void sincronizarRifaDevuelveEstadoCompleto() {
-        when(rifaRepository.findById(10L)).thenReturn(Optional.of(rifa));
+        when(rifaRepository.findByIdAndEliminadoEnIsNull(10L)).thenReturn(Optional.of(rifa));
 
         Numero num1 = Numero.vendido(rifa, 1, new Ticket());
         Numero num2 = Numero.vendido(rifa, 2, new Ticket());
@@ -108,5 +109,31 @@ class RealtimeWebSocketControllerTest {
 
         EventoRifaMessage suscripcionMsg = controller.suscribirRifa(10L);
         assertThat(suscripcionMsg).isEqualTo(msg);
+    }
+
+    @Test
+    @DisplayName("Un torneo en borrador, dado de baja o que no existe no devuelve nada, ni el pozo")
+    void torneoNoPublicoNoDevuelveNada() {
+        torneo.setEstado(EstadoTorneo.BORRADOR);
+        when(torneoRepository.findByIdAndEliminadoEnIsNull(1L)).thenReturn(Optional.of(torneo));
+        when(torneoRepository.findByIdAndEliminadoEnIsNull(2L)).thenReturn(Optional.empty());
+
+        assertThat(controller.suscribirTorneo(1L)).isNull();
+        assertThat(controller.sincronizarTorneo(1L)).isNull();
+        assertThat(controller.suscribirTorneo(2L)).isNull();
+        verifyNoInteractions(pozoTorneoService, bracketService);
+    }
+
+    @Test
+    @DisplayName("Una rifa en borrador, dada de baja o que no existe no devuelve nada, ni los vendidos")
+    void rifaNoPublicaNoDevuelveNada() {
+        rifa.setEstado(EstadoRifa.BORRADOR);
+        when(rifaRepository.findByIdAndEliminadoEnIsNull(10L)).thenReturn(Optional.of(rifa));
+        when(rifaRepository.findByIdAndEliminadoEnIsNull(11L)).thenReturn(Optional.empty());
+
+        assertThat(controller.suscribirRifa(10L)).isNull();
+        assertThat(controller.sincronizarRifa(10L)).isNull();
+        assertThat(controller.suscribirRifa(11L)).isNull();
+        verifyNoInteractions(numeroRepository);
     }
 }
