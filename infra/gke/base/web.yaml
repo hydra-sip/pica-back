@@ -16,15 +16,23 @@ spec:
   replicas: 2
   selector:
     matchLabels: { app: pica-web }
+  # con una réplica por nodo obligatoria y 2 nodos, el pod de más de un rolling no tendría dónde ir: primero baja
+  # una y después sube la nueva. El PDB (minAvailable 1) cuida que siempre quede una.
   strategy:
     type: RollingUpdate
-    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+    rollingUpdate: { maxUnavailable: 1, maxSurge: 0 }
   template:
     metadata:
       labels: { app: pica-web }
     spec:
       # sin token de la API de Kubernetes: la web no la usa (PICA-521)
       automountServiceAccountToken: false
+      # cada réplica en un nodo distinto, obligatorio (PICA-525)
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: kubernetes.io/hostname
+              labelSelector: { matchLabels: { app: pica-web } }
       containers:
         - name: web
           image: pica-web

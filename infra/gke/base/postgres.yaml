@@ -29,7 +29,8 @@ spec:
   affinity:
     enablePodAntiAffinity: true
     topologyKey: kubernetes.io/hostname
-    podAntiAffinityType: preferred
+    # obligatorio (PICA-525): primario y réplica nunca en el mismo nodo
+    podAntiAffinityType: required
   resources:
     requests: { cpu: 100m, memory: 256Mi }
     limits: { memory: 512Mi }
