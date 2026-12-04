@@ -4,7 +4,7 @@ Una instancia con Docker Compose: Postgres, la API, la web y Caddy adelante con 
 
 ```
 Internet ─ 443 ─► caddy ─┬─ /api/*, /oauth2/*, /login/oauth2/*, /.well-known/jwks.json, /actuator/health ─► api:8080 ─► db:5432
-                         └─ el resto ─► web:80 (nginx con el build de React)
+                         └─ el resto ─► web:8080 (nginx con el build de React)
 ```
 
 Cada merge a `dev` corre el CI, publica la imagen en GHCR (`ghcr.io/hydra-sip/pica-back:dev`), entra por SSH, actualiza la API y pega a `/actuator/health`. pica-web hace lo mismo con la web.

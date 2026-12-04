@@ -5,8 +5,9 @@ metadata:
   name: pica-web
 spec:
   selector: { app: pica-web }
+  # el Service sigue en el 80; el contenedor escucha en el 8080 porque corre sin root (PICA-524)
   ports:
-    - { name: http, port: 80 }
+    - { name: http, port: 80, targetPort: http }
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -27,6 +28,12 @@ spec:
     spec:
       # sin token de la API de Kubernetes: la web no la usa (PICA-521)
       automountServiceAccountToken: false
+      # Sin root y con lo mínimo (PICA-524): nginx-unprivileged corre como 101 y deja el pid y los temporales en /tmp
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
+        seccompProfile: { type: RuntimeDefault }
       # cada réplica en un nodo distinto, obligatorio (PICA-525)
       affinity:
         podAntiAffinity:
@@ -37,13 +44,22 @@ spec:
         - name: web
           image: pica-web
           ports:
-            - { name: http, containerPort: 80 }
+            - { name: http, containerPort: 8080 }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
           readinessProbe:
             httpGet: { path: /, port: http }
             periodSeconds: 5
           resources:
             requests: { cpu: 25m, memory: 32Mi }
             limits: { memory: 128Mi }
+      volumes:
+        - name: tmp
+          emptyDir: {}
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget
