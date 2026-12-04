@@ -46,13 +46,13 @@ spec:
         runAsUser: 1001
         runAsGroup: 1001
         seccompProfile: { type: RuntimeDefault }
+      # cada broker en un nodo distinto, obligatorio (PICA-525): si no hay otro nodo, el segundo queda pendiente
+      # hasta que GKE sume uno, en vez de quedar los dos en el mismo
       affinity:
         podAntiAffinity:
-          preferredDuringSchedulingIgnoredDuringExecution:
-            - weight: 100
-              podAffinityTerm:
-                topologyKey: kubernetes.io/hostname
-                labelSelector: { matchLabels: { app: artemis } }
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: kubernetes.io/hostname
+              labelSelector: { matchLabels: { app: artemis } }
       containers:
         - name: artemis
           image: apache/activemq-artemis:2.44.0-alpine

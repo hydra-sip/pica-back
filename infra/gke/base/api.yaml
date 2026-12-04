@@ -1,4 +1,4 @@
-# La API: 2 réplicas como mínimo, una por nodo si se puede. En GKE la escala KEDA (gke/escalado.yaml).
+# La API: 2 réplicas como mínimo, repartidas entre nodos. En GKE la escala KEDA (gke/escalado.yaml).
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -42,12 +42,19 @@ spec:
         runAsGroup: 999
         seccompProfile: { type: RuntimeDefault }
       terminationGracePeriodSeconds: 40
+      # repartida entre nodos, obligatorio (PICA-525): como mucho una réplica de diferencia entre nodos. No es
+      # anti-afinidad porque escala hasta 6 réplicas con 3 nodos como máximo. nodeTaintsPolicy: Honor deja afuera
+      # de la cuenta los nodos donde la API no puede ir (el control-plane de kind, el pool infra de GKE): si no,
+      # cuentan con 0 réplicas y ningún pod nuevo entra. matchLabelKeys cuenta solo las réplicas de la misma versión:
+      # si no, en un rolling las nuevas se reparten contando las viejas, y al irse estas quedan todas en un nodo.
       topologySpreadConstraints:
         - maxSkew: 1
           topologyKey: kubernetes.io/hostname
-          whenUnsatisfiable: ScheduleAnyway
+          whenUnsatisfiable: DoNotSchedule
+          nodeTaintsPolicy: Honor
           labelSelector:
             matchLabels: { app: pica-api }
+          matchLabelKeys: [pod-template-hash]
       # sin la base Hibernate no arranca y el pod se reinicia: que espere a que Postgres atienda
       initContainers:
         - name: espera-postgres
