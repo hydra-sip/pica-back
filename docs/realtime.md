@@ -39,7 +39,7 @@ El backend expone un endpoint WebSocket STOMP sobre SockJS:
              │ (STOMP /ws)           │ (STOMP /ws)
              └───────────┬───────────┘
                          │
-                 [ Caddy / Nginx ]
+                 [ Nginx / balanceador ]
                          │
        ┌─────────────────┴─────────────────┐
        │     Spring Boot WebSocket Broker   │
