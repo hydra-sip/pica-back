@@ -49,3 +49,28 @@ infra/gke/apagar.sh      # borra PICA y, si el TPI no está corriendo, ofrece ba
 - **El TPI y PICA a la vez:** comparten el cluster, pero la cuota de 8 IPs públicas da para uno solo. Para mostrar el TPI: `kubectl delete namespace pica` y su `tpi-gcp/levantar.sh`.
 - **Login con Google:** no anda en este ambiente (el cliente es de producción). Si se cargan `GOOGLE_CLIENT_ID` y `GOOGLE_CLIENT_SECRET` en el entorno antes del primer `levantar.sh`, se usan.
 - **Los datos de la demo:** `PICA_API=https://<host> PICA_WEB=https://<host> presentacion/preparar-demo-final.sh`, con la clave del admin de `.secretos-gke`.
+
+## La demo (PICA-519)
+
+Con PICA levantado (`levantar.sh`), cuatro terminales y el navegador. `demo.sh` tiene un comando por paso.
+
+| Terminal | Comando | Qué muestra |
+|---|---|---|
+| 1 | `./demo.sh grafana` | El tablero «PICA» en http://localhost:3000/d/pica |
+| 2 | `./demo.sh estado` | Los pods de la API con su nodo, el HPA de KEDA y los nodos de apps |
+| 3 | `./demo.sh sondeo` | Un pedido al catálogo cada 0,2 s y cuántos fallaron |
+| 4 | los pasos de abajo | |
+
+1. **Qué hay:** la web en `https://<host>`, con certificado válido. En la terminal 2 se ven dos réplicas de la API, cada una en un nodo, si el cluster tiene dos nodos de apps. Se cuenta qué las deja andar juntas: el tiempo real por Artemis, las tareas con ShedLock, las mismas claves JWT y los archivos en Cloud Storage con Workload Identity.
+2. **Escalado:** `./demo.sh carga` (unos 5 minutos).
+   - En Grafana suben los pedidos por segundo hasta 120.
+   - KEDA pide más réplicas, una cada 15 pedidos/s, y aparecen pods nuevos con su línea en «Pedidos por segundo, por pod».
+   - Si no entran en los nodos que hay, el autoscaler de GKE suma uno, hasta 3; tarda 1–2 minutos.
+   - Al terminar la carga baja a 2, a los 2–5 minutos.
+   - Probado el 04/12: de 2 a 6 réplicas en unos 2 minutos, con un tercer nodo; 34 mil pedidos (~105/s desde una notebook), 0 % de errores y p95 de 475 ms.
+3. **Se cae una réplica:** con el sondeo corriendo, `./demo.sh matar`. Kubernetes crea otra y el sondeo sigue sin errores, porque las otras réplicas atienden y el PDB no deja menos de una. El pod viejo termina en `Error`: es el código 143 con el que sale la JVM por el SIGTERM, después de cerrar prolijo.
+4. **Deploy en vivo:** `./demo.sh rolling`. Reemplaza las réplicas de a una: la nueva tiene que estar lista antes de bajar una vieja, y la vieja termina los pedidos en curso. El sondeo no tiene que marcar errores, y en «Respuestas por resultado» no aparece SERVER_ERROR.
+5. **Tiempo real entre réplicas:** dos navegadores en el mismo torneo (uno en ventana privada). Lo que hace uno le llega al otro aunque cada uno esté conectado a una réplica distinta: el evento pasa por Artemis.
+6. **Al terminar:** `./apagar.sh`.
+
+Para que el paso 5 tenga datos: `preparar-demo-final.sh` contra el host (ver arriba), o crear un torneo a mano como admin.
