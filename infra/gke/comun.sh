@@ -31,10 +31,29 @@ secretos() {
   echo "   pica-secretos creado; la clave del admin quedó en $copia"
 }
 
+# El operador de CloudNativePG (PICA-520), el que arma y cuida la base replicada
+CNPG_VERSION=0.29.2   # chart; operador 1.30.2
+operador_postgres() {
+  helm repo add cnpg https://cloudnative-pg.github.io/charts >/dev/null 2>&1 || true
+  helm repo update cnpg >/dev/null
+  helm upgrade --install cnpg cnpg/cloudnative-pg --version $CNPG_VERSION -n cnpg-system --create-namespace \
+    --wait >/dev/null
+}
+
+# El usuario de la API en la base, como lo pide CloudNativePG (basic-auth), con la clave de pica-secretos
+usuario_base() {
+  kubectl -n pica get secret pica-db-usuario >/dev/null 2>&1 && return
+  local clave
+  clave=$(kubectl -n pica get secret pica-secretos -o jsonpath='{.data.SPRING_DATASOURCE_PASSWORD}' | base64 -d)
+  kubectl -n pica create secret generic pica-db-usuario --type=kubernetes.io/basic-auth \
+    --from-literal=username=pica --from-literal=password="$clave" >/dev/null
+  echo "   pica-db-usuario creado"
+}
+
 # Espera a que todo el namespace esté listo
 esperar() {
-  kubectl -n pica rollout status statefulset/postgres --timeout=5m
-  kubectl -n pica rollout status deployment/artemis --timeout=5m
+  kubectl -n pica wait cluster/pica-db --for=condition=Ready --timeout=8m
+  kubectl -n pica rollout status statefulset/artemis --timeout=5m
   kubectl -n pica rollout status deployment/pica-api --timeout=8m
   kubectl -n pica rollout status deployment/pica-web --timeout=5m
 }

@@ -1,5 +1,7 @@
-# El broker del tiempo real con varias réplicas (PICA-514). Solo pasa mensajes en vivo: no hace falta disco, si se
-# reinicia los clientes se vuelven a suscribir solos.
+# El broker del tiempo real con varias réplicas (PICA-514): dos brokers en cluster (PICA-520). Los dos atienden, y
+# un mensaje publicado en uno les llega a los suscriptores del otro (puentes de cluster, ON_DEMAND). Sin líder ni
+# votación: si se cae uno, el relay de cada API se reconecta al otro por el Service. Solo pasa mensajes en vivo: no
+# hace falta disco, si se reinicia los clientes se vuelven a suscribir solos.
 apiVersion: v1
 kind: Service
 metadata:
@@ -9,22 +11,57 @@ spec:
   ports:
     - { name: stomp, port: 61613 }
 ---
+# Un nombre fijo por broker (artemis-0.artemis-cluster) para que se encuentren entre ellos
+apiVersion: v1
+kind: Service
+metadata:
+  name: artemis-cluster
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector: { app: artemis }
+  ports:
+    - { name: core, port: 61616 }
+---
 apiVersion: apps/v1
-kind: Deployment
+kind: StatefulSet
 metadata:
   name: artemis
 spec:
-  replicas: 1
+  serviceName: artemis-cluster
+  replicas: 2
+  podManagementPolicy: Parallel
   selector:
     matchLabels: { app: artemis }
   template:
     metadata:
       labels: { app: artemis }
     spec:
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector: { matchLabels: { app: artemis } }
       containers:
         - name: artemis
           image: apache/activemq-artemis:2.44.0-alpine
+          # «artemis create» arma el broker en cada arranque: en cluster, con los otros brokers como conectores
+          command:
+            - bash
+            - -c
+            - |
+              yo=$(hostname)
+              otros=""
+              for i in $(seq 0 $((REPLICAS - 1))); do
+                [ "artemis-$i" = "$yo" ] || otros="$otros${otros:+,}tcp://artemis-$i.artemis-cluster:61616"
+              done
+              export EXTRA_ARGS="--clustered --host $yo.artemis-cluster --staticCluster $otros \
+                --cluster-user pica --cluster-password $ARTEMIS_PASSWORD --message-load-balancing ON_DEMAND --no-autotune"
+              exec /docker-run.sh run
           env:
+            - { name: REPLICAS, value: "2" }
             - { name: ARTEMIS_USER, value: pica }
             - name: ARTEMIS_PASSWORD
               valueFrom: { secretKeyRef: { name: pica-secretos, key: APP_REALTIME_RELAY_CLAVE } }
@@ -32,9 +69,19 @@ spec:
             - { name: JAVA_ARGS_APPEND, value: "-Xms256m -Xmx256m" }
           ports:
             - { name: stomp, containerPort: 61613 }
+            - { name: core, containerPort: 61616 }
           readinessProbe:
             tcpSocket: { port: stomp }
             periodSeconds: 5
           resources:
             requests: { cpu: 100m, memory: 384Mi }
             limits: { memory: 512Mi }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: artemis
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: { app: artemis }

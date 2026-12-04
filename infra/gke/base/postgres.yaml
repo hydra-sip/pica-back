@@ -1,51 +1,35 @@
 # Una base propia, nunca la de producción: dos backends en la misma base corren dos veces las tareas programadas.
-# Disco estándar (pd-standard en GKE: la cuota de SSD del proyecto es baja).
-apiVersion: v1
-kind: Service
+# Replicada con CloudNativePG (PICA-520): un primario y una réplica en nodos distintos, con replicación por streaming.
+# Si se cae el primario, el operador promueve la réplica, y el Service pica-db-rw (el que usa la API) pasa a apuntarle.
+# Quién es el primario lo guarda Kubernetes (etcd, con su quórum): por eso alcanzan 2 instancias, sin votación entre
+# ellas. Replicación asíncrona: con 2, la síncrona frenaría las escrituras si se cae la réplica.
+# El operador lo instalan levantar.sh y kind.sh. Disco estándar (pd-standard en GKE: la cuota de SSD es baja).
+# CloudNativePG arma también los PDB del primario y de las réplicas.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
 metadata:
-  name: postgres
+  name: pica-db
 spec:
-  selector: { app: postgres }
-  ports:
-    - { name: postgres, port: 5432 }
----
-apiVersion: apps/v1
-kind: StatefulSet
-metadata:
-  name: postgres
-spec:
-  serviceName: postgres
-  replicas: 1
-  selector:
-    matchLabels: { app: postgres }
-  template:
-    metadata:
-      labels: { app: postgres }
-    spec:
-      containers:
-        - name: postgres
-          image: postgres:16-alpine
-          env:
-            - { name: POSTGRES_DB, value: pica }
-            - { name: POSTGRES_USER, value: pica }
-            - name: POSTGRES_PASSWORD
-              valueFrom: { secretKeyRef: { name: pica-secretos, key: SPRING_DATASOURCE_PASSWORD } }
-            - { name: PGDATA, value: /var/lib/postgresql/data/pgdata }
-          ports:
-            - { name: postgres, containerPort: 5432 }
-          readinessProbe:
-            exec: { command: [pg_isready, -U, pica, -d, pica] }
-            periodSeconds: 5
-          resources:
-            requests: { cpu: 100m, memory: 256Mi }
-            limits: { memory: 512Mi }
-          volumeMounts:
-            - { name: datos, mountPath: /var/lib/postgresql/data }
-  volumeClaimTemplates:
-    - metadata:
-        name: datos
-      spec:
-        accessModes: [ReadWriteOnce]
-        storageClassName: standard
-        resources:
-          requests: { storage: 5Gi }
+  instances: 2
+  imageName: ghcr.io/cloudnative-pg/postgresql:16
+  # actualiza primero la réplica y después pasa el primario a la réplica actualizada, solo
+  primaryUpdateStrategy: unsupervised
+  # al apagar el primario (un pod borrado, un nodo que se vacía), 10 s para que se vayan los clientes y no 180: hasta
+  # que el primario viejo no termina de apagarse, la réplica no se puede promover
+  smartShutdownTimeout: 10
+  bootstrap:
+    initdb:
+      database: pica
+      owner: pica
+      # usuario y clave de la API (comun.sh lo arma con la clave de pica-secretos)
+      secret: { name: pica-db-usuario }
+  storage:
+    size: 5Gi
+    storageClass: standard
+  affinity:
+    enablePodAntiAffinity: true
+    topologyKey: kubernetes.io/hostname
+    podAntiAffinityType: preferred
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 512Mi }

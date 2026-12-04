@@ -49,8 +49,11 @@ echo "   listo"
 paso "3. La imagen de la API"
 kind load docker-image pica-back:gke-local --name $CLUSTER
 
-paso "4. Secretos"
+paso "4. Secretos y el operador de la base (CloudNativePG)"
 secretos "$DIR/.secretos-kind"
+usuario_base
+operador_postgres
+echo "   CloudNativePG listo"
 
 paso "5. PICA (local/)"
 kubectl apply -k "$DIR/local"

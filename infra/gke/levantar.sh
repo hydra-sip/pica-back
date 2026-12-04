@@ -73,6 +73,8 @@ helm upgrade --install cert-manager jetstack/cert-manager --version $CERT_MANAGE
   --create-namespace -f "$TPI/pilar3/helm/cert-manager.yaml" --wait >/dev/null
 kubectl apply -f "$TPI/pilar3/k8s/certificados/emisores.yaml" >/dev/null
 echo "   cert-manager listo"
+operador_postgres
+echo "   CloudNativePG listo (la base replicada de PICA)"
 kubectl create namespace monitoring --dry-run=client -o yaml | kubectl apply -f - >/dev/null
 if ! kubectl -n monitoring get secret grafana-admin >/dev/null 2>&1; then
   grafana=$(openssl rand -hex 12)
@@ -106,6 +108,7 @@ done
 HOST=${PICA_HOST:-pica.${ip//./-}.sslip.io}
 printf 'HOST=%s\nBUCKET=%s\nCUENTA=%s\n' "$HOST" "$BUCKET" "$CUENTA" > "$DIR/gke/ambiente.env"
 secretos "$DIR/.secretos-gke"
+usuario_base
 kubectl apply -k "$DIR/gke"
 esperar
 

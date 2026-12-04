@@ -34,3 +34,12 @@ spec:
           resources:
             requests: { cpu: 25m, memory: 32Mi }
             limits: { memory: 128Mi }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: pica-web
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: { app: pica-web }

@@ -3,15 +3,15 @@
 Un segundo ambiente de PICA, aparte de producción (Railway, Vercel y Supabase), en el cluster de GKE del TPI de Distribuidos (`chimera-blockchain`). Sirve para mostrar varias réplicas de la API, escalado automático, deploys sin cortes y observabilidad. Producción no se entera: este ambiente tiene su base, su broker y sus archivos.
 
 ```
-Internet ─► Traefik (LB, el del TPI) ─┬─ /api, /ws, /oauth2, /.well-known, /actuator/health ─► pica-api ×2-6 ─┬─► postgres
-            pica.<ip>.sslip.io (TLS)   └─ el resto ─► pica-web ×2                                       ├─► artemis (STOMP)
-                                                                                                         └─► Cloud Storage (Workload Identity)
+Internet ─► Traefik ×2 (LB, el del TPI) ─┬─ /api, /ws, /oauth2, /.well-known, /actuator/health ─► pica-api ×2-6 ─┬─► pica-db-rw ─► Postgres ×2 (primario y réplica, CloudNativePG)
+            pica.<ip>.sslip.io (TLS)      └─ el resto ─► pica-web ×2                                       ├─► artemis ×2 (STOMP, en cluster)
+                                                                                                            └─► Cloud Storage (Workload Identity)
             Prometheus ◄─ /actuator/prometheus de cada pod    KEDA ─► escala pica-api por pedidos/s y CPU
 ```
 
 | Carpeta | Qué es |
 |---|---|
-| `base/` | Lo común: la API, el front, Postgres, Artemis y el Ingress, en el namespace `pica` |
+| `base/` | Lo común: la API, el front, Postgres (CloudNativePG), Artemis y el Ingress, en el namespace `pica` |
 | `local/` | Para kind, con la imagen armada en la máquina |
 | `gke/` | Para GKE: Cloud Storage, Workload Identity, certificado, KEDA (`escalado.yaml`) y el PodMonitor |
 
@@ -24,6 +24,14 @@ Los secretos no están en el repo. Los crea `comun.sh` en el namespace (`pica-se
 - **Métricas:** `/actuator/prometheus` (PICA-516), que Prometheus lee por dentro. El Ingress no lo publica.
 - **Archivos:** `APP_ALMACENAMIENTO_TIPO=gcs` (PICA-517), en un bucket, con el token de la cuenta del pod.
 - **JWT:** las mismas claves en todas las réplicas (`pica-secretos`). Si no, un token emitido por una no vale en otra.
+
+## Todo con 2 réplicas o más (PICA-520)
+
+Cada servicio tiene al menos 2 réplicas, repartidas en nodos distintos cuando se puede, y un PDB que no deja bajar las dos a la vez (ni el autoscaler de GKE ni un mantenimiento).
+
+- **Postgres:** un `Cluster` de CloudNativePG con un primario y una réplica, con replicación asíncrona por streaming. Si se cae el primario, el operador promueve la réplica (unos 10 s) y el Service `pica-db-rw`, que es el que usa la API, pasa a apuntarle. El primario viejo vuelve como réplica. Quién es el primario lo guarda Kubernetes (etcd, que ya tiene quórum): por eso alcanzan 2 instancias, sin la votación de 3 de Redis Sentinel o RabbitMQ. La réplica es asíncrona porque con 2 la síncrona frenaría las escrituras si se cae la réplica; en producción irían 3 con confirmación de al menos una.
+- **Artemis:** un StatefulSet de 2 brokers en cluster (`--clustered`, conectores estáticos). Los dos atienden y se reenvían los mensajes que tienen suscriptores del otro lado. Si se cae uno, el relay de la API se reconecta al otro por el Service. No guardan nada: son eventos en vivo.
+- **API, web y Traefik:** 2 réplicas o más (la API, hasta 6 con KEDA).
 
 ## Probar en la máquina (kind, sin costo)
 
@@ -70,7 +78,9 @@ Con PICA levantado (`levantar.sh`), cuatro terminales y el navegador. `demo.sh` 
    - Probado el 04/12: de 2 a 6 réplicas en unos 2 minutos, con un tercer nodo; 34 mil pedidos (~105/s desde una notebook), 0 % de errores y p95 de 475 ms.
 3. **Se cae una réplica:** con el sondeo corriendo, `./demo.sh matar`. Kubernetes crea otra y el sondeo sigue sin errores, porque las otras réplicas atienden y el PDB no deja menos de una. El pod viejo termina en `Error`: es el código 143 con el que sale la JVM por el SIGTERM, después de cerrar prolijo.
 4. **Deploy en vivo:** `./demo.sh rolling`. Reemplaza las réplicas de a una: la nueva tiene que estar lista antes de bajar una vieja, y la vieja termina los pedidos en curso. El sondeo no tiene que marcar errores, y en «Respuestas por resultado» no aparece SERVER_ERROR.
-5. **Tiempo real entre réplicas:** dos navegadores en el mismo torneo (uno en ventana privada). Lo que hace uno le llega al otro aunque cada uno esté conectado a una réplica distinta: el evento pasa por Artemis.
-6. **Al terminar:** `./apagar.sh`.
+5. **Se cae la base:** con el sondeo corriendo, `./demo.sh base`. Borra el primario de Postgres; en unos 10 s la réplica pasa a primario y en «Postgres: quién es el primario» se ve el cambio. Mientras tanto la API no contesta unos 10 s: el sondeo marca un par de errores (probado en GKE: 2 de 50, sin respuesta en 5 s) y sigue solo. El primario viejo vuelve como réplica.
+6. **Se cae un broker:** `./demo.sh broker`. La API que estaba conectada a ese broker se reconecta al otro en milisegundos, y el tiempo real sigue andando.
+7. **Tiempo real entre réplicas:** dos navegadores en el mismo torneo (uno en ventana privada). Lo que hace uno le llega al otro aunque cada uno esté conectado a una réplica distinta: el evento pasa por Artemis.
+8. **Al terminar:** `./apagar.sh`.
 
-Para que el paso 5 tenga datos: `preparar-demo-final.sh` contra el host (ver arriba), o crear un torneo a mano como admin.
+Para que el paso 7 tenga datos: `preparar-demo-final.sh` contra el host (ver arriba), o crear un torneo a mano como admin.

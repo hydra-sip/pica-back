@@ -41,7 +41,7 @@ spec:
       initContainers:
         - name: espera-postgres
           image: postgres:16-alpine
-          command: [sh, -c, "until pg_isready -h postgres -p 5432 -q; do echo esperando a postgres; sleep 2; done"]
+          command: [sh, -c, "until pg_isready -h pica-db-rw -p 5432 -q; do echo esperando a postgres; sleep 2; done"]
           resources:
             requests: { cpu: 10m, memory: 16Mi }
       containers:

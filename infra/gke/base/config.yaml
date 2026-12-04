@@ -1,10 +1,10 @@
-# Lo que no es secreto. Lo propio de cada ambiente (almacenamiento, URL pública) lo pisa local/ o gke/.
+# Lo que no es secreto. La base es el Service pica-db-rw de CloudNativePG: siempre apunta al primario (PICA-520). Lo propio de cada ambiente (almacenamiento, URL pública) lo pisa local/ o gke/.
 apiVersion: v1
 kind: ConfigMap
 metadata:
   name: pica-config
 data:
-  SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/pica
+  SPRING_DATASOURCE_URL: jdbc:postgresql://pica-db-rw:5432/pica
   SPRING_DATASOURCE_USERNAME: pica
   SPRING_DOCKER_COMPOSE_ENABLED: "false"
   # Varias réplicas: el tiempo real por Artemis (PICA-514) y las métricas para Prometheus (PICA-516)
