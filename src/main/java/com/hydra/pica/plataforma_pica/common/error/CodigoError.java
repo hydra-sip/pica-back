@@ -31,6 +31,7 @@ public enum CodigoError {
 
     // Retiros de fondos (400)
     RETIRO_FUERA_DE_TOPES,
+    RETIRO_SUPERA_CARGAS_CRIPTO,
     // Retiro a la wallet (400): la transacción no cobra el retiro (HU-610)
     TRANSACCION_SIN_RETIRO,
 

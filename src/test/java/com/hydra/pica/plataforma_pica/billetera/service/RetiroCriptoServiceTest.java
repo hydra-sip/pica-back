@@ -23,6 +23,7 @@ import com.hydra.pica.plataforma_pica.billetera.domain.EstadoRetiroCripto;
 import com.hydra.pica.plataforma_pica.billetera.domain.Movimiento;
 import com.hydra.pica.plataforma_pica.billetera.domain.RetiroCripto;
 import com.hydra.pica.plataforma_pica.billetera.repository.BilleteraRepository;
+import com.hydra.pica.plataforma_pica.billetera.repository.CargaCriptoRepository;
 import com.hydra.pica.plataforma_pica.billetera.repository.RetiroCriptoRepository;
 import com.hydra.pica.plataforma_pica.billetera.service.LectorDeCadena.RetiroCobrado;
 import com.hydra.pica.plataforma_pica.billetera.service.LectorDeCadena.Transaccion;
@@ -78,7 +79,8 @@ class RetiroCriptoServiceTest {
                 "https://api.etherscan.io/v2/api", "");
         RetirosCriptoProperties retiros = new RetirosCriptoProperties(CONTRATO, "0xclave", Duration.ofHours(1),
                 Duration.ofMinutes(5));
-        retiroCriptoService = new RetiroCriptoService(retiroCriptoRepository, billeteraRepository,
+        retiroCriptoService = new RetiroCriptoService(retiroCriptoRepository, mock(CargaCriptoRepository.class),
+                billeteraRepository,
                 mock(UsuarioRepository.class), mock(RetiroService.class), mock(FirmanteDeRetiros.class), cadena,
                 cripto, retiros, new TransactionTemplate(mock(PlatformTransactionManager.class)), auditoriaService,
                 Clock.systemUTC());
@@ -91,7 +93,7 @@ class RetiroCriptoServiceTest {
         when(firmante.habilitado()).thenReturn(false);
         RetiroService retiroService = mock(RetiroService.class);
         RetiroCriptoService servicio = new RetiroCriptoService(mock(RetiroCriptoRepository.class),
-                mock(BilleteraRepository.class), mock(UsuarioRepository.class), retiroService, firmante,
+                mock(CargaCriptoRepository.class), mock(BilleteraRepository.class), mock(UsuarioRepository.class), retiroService, firmante,
                 mock(LectorDeCadena.class), mock(CriptoProperties.class), mock(RetirosCriptoProperties.class),
                 mock(TransactionTemplate.class), mock(AuditoriaService.class), Clock.systemUTC());
 
