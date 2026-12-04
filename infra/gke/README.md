@@ -2,6 +2,8 @@
 
 Un segundo ambiente de PICA, aparte de producción (Railway, Vercel y Supabase), en el cluster de GKE del TPI de Distribuidos (`chimera-blockchain`). Sirve para mostrar varias réplicas de la API, escalado automático, deploys sin cortes y observabilidad. Producción no se entera: este ambiente tiene su base, su broker y sus archivos.
 
+![PICA en GKE](diagrama.png)
+
 ```
 Internet ─► Traefik ×2 (LB, el del TPI) ─┬─ /api, /ws, /oauth2, /.well-known, /actuator/health ─► pica-api ×2-6 ─┬─► pica-db-rw ─► Postgres ×2 (primario y réplica, CloudNativePG)
             pica.<ip>.sslip.io (TLS)      └─ el resto ─► pica-web ×2                                       ├─► artemis ×2 (STOMP, en cluster)
