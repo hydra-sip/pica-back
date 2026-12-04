@@ -29,6 +29,9 @@ PROMETHEUS_VERSION=92.13.1
 BUCKET=$P-pica-archivos
 CUENTA=pica-api@$P.iam.gserviceaccount.com
 export KUBECONFIG=$DIR/.kubeconfig-gke
+# OpenTofu con el token de gcloud y la cuota en este proyecto: las credenciales por defecto (ADC) pueden tener un
+# proyecto de cuota viejo, y entonces el backend contesta «The requested project was not found»
+tofu_gcp() { GOOGLE_OAUTH_ACCESS_TOKEN=$(gcloud auth print-access-token) GOOGLE_CLOUD_QUOTA_PROJECT=$P "$@"; }
 APROBAR=()
 [[ ${1:-} == --si ]] && APROBAR=(-input=false -auto-approve)
 
@@ -44,8 +47,8 @@ paso "1. Cluster «blockchain» en $P"
 if [ -z "$(gcloud container clusters list --project $P --filter=name=blockchain --format='value(name)')" ]; then
   [ -x "$TOFU" ] || { echo "falta OpenTofu en $TOFU (TOFU)"; exit 1; }
   echo "   no existe: lo creo con pilar3/infra del TPI (~10 min)"
-  (cd "$TPI/pilar3/infra" && "$TOFU" init -reconfigure -input=false -backend-config="bucket=$P-tfstate" >/dev/null &&
-   TF_VAR_proyecto=$P "$TOFU" apply "${APROBAR[@]}")
+  (cd "$TPI/pilar3/infra" && tofu_gcp "$TOFU" init -reconfigure -input=false -backend-config="bucket=$P-tfstate" >/dev/null &&
+   TF_VAR_proyecto=$P tofu_gcp "$TOFU" apply "${APROBAR[@]}")
 else
   echo "   ya existe"
 fi

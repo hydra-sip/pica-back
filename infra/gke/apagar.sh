@@ -11,6 +11,9 @@ ZONA=us-central1-a
 TPI_REPO=${TPI_REPO:-$HOME/Documentos/Distribuidos/BlockChain-Distribuida}
 TOFU=${TOFU:-$HOME/Documentos/Distribuidos/tpi-gcp/bin/tofu}
 export KUBECONFIG=$DIR/.kubeconfig-gke
+# OpenTofu con el token de gcloud y la cuota en este proyecto: las credenciales por defecto (ADC) pueden tener un
+# proyecto de cuota viejo, y entonces el backend contesta «The requested project was not found»
+tofu_gcp() { GOOGLE_OAUTH_ACCESS_TOKEN=$(gcloud auth print-access-token) GOOGLE_CLOUD_QUOTA_PROJECT=$P "$@"; }
 
 if [ -z "$(gcloud container clusters list --project $P --filter=name=blockchain --format='value(name)')" ]; then
   echo "El cluster no está levantado."
@@ -29,8 +32,8 @@ else
       TPI=$(mktemp -d); trap 'rm -rf "$TPI"' EXIT
       git -C "$TPI_REPO" fetch -q origin main
       git -C "$TPI_REPO" archive origin/main pilar3/infra | tar -x -C "$TPI"
-      (cd "$TPI/pilar3/infra" && "$TOFU" init -reconfigure -input=false -backend-config="bucket=$P-tfstate" >/dev/null &&
-       TF_VAR_proyecto=$P "$TOFU" destroy)
+      (cd "$TPI/pilar3/infra" && tofu_gcp "$TOFU" init -reconfigure -input=false -backend-config="bucket=$P-tfstate" >/dev/null &&
+       TF_VAR_proyecto=$P tofu_gcp "$TOFU" destroy)
     fi
   fi
 fi
