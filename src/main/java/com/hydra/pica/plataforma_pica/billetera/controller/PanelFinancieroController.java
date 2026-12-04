@@ -1,21 +1,15 @@
 package com.hydra.pica.plataforma_pica.billetera.controller;
 
 import java.util.List;
-import java.util.Locale;
 
 import com.hydra.pica.plataforma_pica.billetera.dto.IngresoInscripcion;
 import com.hydra.pica.plataforma_pica.billetera.dto.PanelFinanciero;
 import com.hydra.pica.plataforma_pica.billetera.service.ArchivoLiquidacion;
 import com.hydra.pica.plataforma_pica.billetera.service.PanelFinancieroService;
 import com.hydra.pica.plataforma_pica.billetera.service.PanelFinancieroService.LiquidacionFinal;
-import com.hydra.pica.plataforma_pica.common.error.ApiException;
-import com.hydra.pica.plataforma_pica.common.error.CodigoError;
+import com.hydra.pica.plataforma_pica.common.archivo.FormatoArchivo;
 import com.hydra.pica.plataforma_pica.common.security.UsuarioActual;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.ContentDisposition;
-import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -34,8 +28,6 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1/torneos/{id}")
 public class PanelFinancieroController {
 
-    private static final MediaType CSV = new MediaType("text", "csv", java.nio.charset.StandardCharsets.UTF_8);
-
     private final PanelFinancieroService panelFinancieroService;
 
     @GetMapping("/panel-financiero")
@@ -52,17 +44,9 @@ public class PanelFinancieroController {
     @GetMapping(value = "/liquidacion", params = "formato")
     public ResponseEntity<byte[]> descargar(@PathVariable Long id, @RequestParam String formato,
             @UsuarioActual Long usuarioId) {
-        String pedido = formato.trim().toLowerCase(Locale.ROOT);
-        if (!pedido.equals("csv") && !pedido.equals("pdf")) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, CodigoError.VALIDACION,
-                    "El formato tiene que ser csv o pdf");
-        }
+        FormatoArchivo pedido = FormatoArchivo.de(formato);
         LiquidacionFinal liquidacion = panelFinancieroService.liquidacionFinal(usuarioId, id);
-        boolean esPdf = pedido.equals("pdf");
-        return ResponseEntity.ok()
-                .contentType(esPdf ? MediaType.APPLICATION_PDF : CSV)
-                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
-                        .filename("liquidacion-torneo-" + id + "." + pedido).build().toString())
-                .body(esPdf ? ArchivoLiquidacion.pdf(liquidacion) : ArchivoLiquidacion.csv(liquidacion));
+        return pedido.adjunto("liquidacion-torneo-" + id, pedido == FormatoArchivo.PDF
+                ? ArchivoLiquidacion.pdf(liquidacion) : ArchivoLiquidacion.csv(liquidacion));
     }
 }

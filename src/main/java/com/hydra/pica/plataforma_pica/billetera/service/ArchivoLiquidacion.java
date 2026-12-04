@@ -1,42 +1,38 @@
 package com.hydra.pica.plataforma_pica.billetera.service;
 
+import static com.hydra.pica.plataforma_pica.common.archivo.Planilla.celda;
+import static com.hydra.pica.plataforma_pica.common.archivo.Planilla.fechaHora;
+import static com.hydra.pica.plataforma_pica.common.archivo.Planilla.fila;
+import static com.hydra.pica.plataforma_pica.common.archivo.Planilla.pesos;
+
 import java.io.ByteArrayOutputStream;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
-import java.text.DecimalFormat;
-import java.text.DecimalFormatSymbols;
 import java.time.Instant;
-import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 
 import com.hydra.pica.plataforma_pica.billetera.dto.RepartoLiquidacion;
 import com.hydra.pica.plataforma_pica.billetera.dto.RepartoLiquidacion.Linea;
 import com.hydra.pica.plataforma_pica.billetera.dto.RepartoLiquidacion.Origen;
 import com.hydra.pica.plataforma_pica.billetera.service.Acreditacion.Rol;
 import com.hydra.pica.plataforma_pica.billetera.service.PanelFinancieroService.LiquidacionFinal;
+import com.hydra.pica.plataforma_pica.common.archivo.Planilla;
 import com.lowagie.text.Document;
-import com.lowagie.text.Element;
 import com.lowagie.text.Font;
 import com.lowagie.text.FontFactory;
 import com.lowagie.text.PageSize;
 import com.lowagie.text.Paragraph;
-import com.lowagie.text.Phrase;
 import com.lowagie.text.pdf.PdfPCell;
 import com.lowagie.text.pdf.PdfPTable;
 import com.lowagie.text.pdf.PdfWriter;
 
 /**
  * La liquidación final de un torneo para descargar (HU-608): una fila por concepto acreditado y el total, que es lo
- * que se repartió. El CSV va con punto y coma, coma decimal y BOM, para que Excel en castellano lo abra bien.
+ * que se repartió. El formato del CSV es el de {@link Planilla}.
  */
 public final class ArchivoLiquidacion {
 
-    private static final ZoneId ARGENTINA = ZoneId.of("America/Argentina/Buenos_Aires");
-    private static final DateTimeFormatter FECHA_HORA = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
-    private static final DecimalFormatSymbols SIMBOLOS = DecimalFormatSymbols.getInstance(Locale.forLanguageTag("es-AR"));
     private static final String[] COLUMNAS = {"Concepto", "Beneficiario", "Acreditado", "Monto"};
 
     private ArchivoLiquidacion() {
@@ -44,7 +40,7 @@ public final class ArchivoLiquidacion {
 
     public static byte[] csv(LiquidacionFinal liquidacion) {
         RepartoLiquidacion reparto = liquidacion.reparto();
-        StringBuilder csv = new StringBuilder("﻿");
+        StringBuilder csv = Planilla.csv();
         fila(csv, "Liquidación final", liquidacion.torneoNombre());
         fila(csv, "Liquidado el", fechaHora(reparto.liquidadoEn()));
         fila(csv, "Moneda", reparto.moneda());
@@ -52,9 +48,9 @@ public final class ArchivoLiquidacion {
         fila(csv, COLUMNAS);
         for (Fila fila : filas(liquidacion)) {
             fila(csv, fila.concepto(), fila.beneficiario(), fechaHora(fila.acreditadoEn()),
-                    numero(fila.monto(), "0.00"));
+                    Planilla.decimal(fila.monto()));
         }
-        fila(csv, "Total repartido", "", "", numero(reparto.total(), "0.00"));
+        fila(csv, "Total repartido", "", "", Planilla.decimal(reparto.total()));
         return csv.toString().getBytes(StandardCharsets.UTF_8);
     }
 
@@ -142,34 +138,5 @@ public final class ArchivoLiquidacion {
         }
         String quien = linea.beneficiarioNombre() + " (@" + linea.beneficiarioUsername() + ")";
         return linea.equipoNombre() == null ? quien : quien + ", " + linea.equipoNombre();
-    }
-
-    private static PdfPCell celda(String texto, Font fuente, boolean aLaDerecha) {
-        PdfPCell celda = new PdfPCell(new Phrase(texto, fuente));
-        celda.setPadding(4);
-        celda.setHorizontalAlignment(aLaDerecha ? Element.ALIGN_RIGHT : Element.ALIGN_LEFT);
-        return celda;
-    }
-
-    private static void fila(StringBuilder csv, String... campos) {
-        csv.append(String.join(";", List.of(campos).stream().map(ArchivoLiquidacion::campo).toList())).append("\r\n");
-    }
-
-    private static String campo(String valor) {
-        return valor.contains(";") || valor.contains("\"") || valor.contains("\n")
-                ? "\"" + valor.replace("\"", "\"\"") + "\"" : valor;
-    }
-
-    private static String fechaHora(Instant instante) {
-        return instante == null ? "" : FECHA_HORA.format(instante.atZone(ARGENTINA));
-    }
-
-    /** $ 4.400,00 */
-    private static String pesos(BigDecimal monto) {
-        return "$ " + numero(monto, "#,##0.00");
-    }
-
-    private static String numero(BigDecimal monto, String patron) {
-        return new DecimalFormat(patron, SIMBOLOS).format(monto);
     }
 }
