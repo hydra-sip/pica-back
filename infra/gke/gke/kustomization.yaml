@@ -1,0 +1,32 @@
+# PICA en el cluster de GKE del TPI (PICA-518). Lo aplica levantar.sh, que antes arma ambiente.env (no va al repo):
+#   HOST=pica.<ip-con-guiones>.sslip.io   BUCKET=<proyecto>-pica-archivos   CUENTA=pica-api@<proyecto>.iam.gserviceaccount.com
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../base
+  - escalado.yaml
+  - monitoreo.yaml
+configMapGenerator:
+  - name: pica-ambiente
+    namespace: pica
+    envs: [ambiente.env]
+    options: { disableNameSuffixHash: true }
+patches:
+  - path: parches.yaml
+replacements:
+  - source: { kind: ConfigMap, name: pica-ambiente, fieldPath: data.HOST }
+    targets:
+      - select: { kind: Ingress, name: pica }
+        fieldPaths: [spec.rules.0.host, spec.tls.0.hosts.0]
+      - select: { kind: ConfigMap, name: pica-config }
+        fieldPaths: [data.APP_WEB_URL, data.APP_CORS_ALLOWED_ORIGINS]
+        options: { delimiter: "//", index: 1 }
+  - source: { kind: ConfigMap, name: pica-ambiente, fieldPath: data.BUCKET }
+    targets:
+      - select: { kind: ConfigMap, name: pica-config }
+        fieldPaths: [data.APP_ALMACENAMIENTO_GCS_BUCKET]
+  - source: { kind: ConfigMap, name: pica-ambiente, fieldPath: data.CUENTA }
+    targets:
+      - select: { kind: ServiceAccount, name: pica-api }
+        fieldPaths:
+          - "metadata.annotations.[iam.gke.io/gcp-service-account]"

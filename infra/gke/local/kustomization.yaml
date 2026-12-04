@@ -1,0 +1,9 @@
+# PICA en kind, para probar los manifiestos sin gastar (kind.sh). La imagen de la API es la armada en la máquina.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../base
+images:
+  - name: ghcr.io/hydra-sip/pica-back
+    newName: pica-back
+    newTag: gke-local
