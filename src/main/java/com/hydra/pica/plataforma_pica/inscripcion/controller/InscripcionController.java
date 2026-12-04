@@ -15,6 +15,7 @@ import com.hydra.pica.plataforma_pica.inscripcion.dto.ReemplazoRequest;
 import com.hydra.pica.plataforma_pica.inscripcion.dto.RepartoIntegrante;
 import com.hydra.pica.plataforma_pica.inscripcion.dto.ResumenPago;
 import com.hydra.pica.plataforma_pica.inscripcion.service.InscripcionService;
+import com.hydra.pica.plataforma_pica.inscripcion.service.InvitacionInscripcionService;
 import com.hydra.pica.plataforma_pica.inscripcion.service.PagoInscripcionService;
 import com.hydra.pica.plataforma_pica.inscripcion.service.ReemplazoInscripcionService;
 import org.springframework.data.domain.Page;
@@ -46,12 +47,15 @@ public class InscripcionController {
     private final InscripcionService inscripcionService;
     private final PagoInscripcionService pagoInscripcionService;
     private final ReemplazoInscripcionService reemplazoInscripcionService;
+    private final InvitacionInscripcionService invitacionInscripcionService;
 
     public InscripcionController(InscripcionService inscripcionService, PagoInscripcionService pagoInscripcionService,
-                                 ReemplazoInscripcionService reemplazoInscripcionService) {
+                                 ReemplazoInscripcionService reemplazoInscripcionService,
+                                 InvitacionInscripcionService invitacionInscripcionService) {
         this.inscripcionService = inscripcionService;
         this.pagoInscripcionService = pagoInscripcionService;
         this.reemplazoInscripcionService = reemplazoInscripcionService;
+        this.invitacionInscripcionService = invitacionInscripcionService;
     }
 
     @PostMapping("/torneos/{torneoId}/inscripciones")
@@ -113,6 +117,22 @@ public class InscripcionController {
     public InscripcionDetalle repartir(@PathVariable Long id, @RequestBody List<RepartoIntegrante> request,
             @UsuarioActual Long usuarioId) {
         return inscripcionService.cambiarReparto(usuarioId, id, request);
+    }
+
+    /**
+     * El invitado acepta su lugar en la nómina del borrador o el reemplazo que le propuso el capitán. Sin
+     * {@code @PreAuthorize}: al invitado lo eligió el capitán, y el servicio exige que tenga la invitación pendiente.
+     */
+    @PutMapping("/inscripciones/{id}/invitacion")
+    public InscripcionDetalle aceptarInvitacion(@PathVariable Long id, @UsuarioActual Long usuarioId) {
+        return invitacionInscripcionService.aceptar(usuarioId, id);
+    }
+
+    /** El invitado rechaza: sale de la nómina del borrador, o el reemplazo se descarta. */
+    @DeleteMapping("/inscripciones/{id}/invitacion")
+    public ResponseEntity<Void> rechazarInvitacion(@PathVariable Long id, @UsuarioActual Long usuarioId) {
+        invitacionInscripcionService.rechazar(usuarioId, id);
+        return ResponseEntity.noContent().build();
     }
 
     @GetMapping("/inscripciones/{id}/reemplazos")

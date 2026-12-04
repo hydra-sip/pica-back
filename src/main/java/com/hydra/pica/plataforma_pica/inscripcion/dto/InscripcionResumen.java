@@ -21,15 +21,21 @@ public record InscripcionResumen(
         Instant creadoEn,
         Instant modificadoEn,
         EquipoInscripto equipo,
-        RolEnInscripcion rol) {
+        RolEnInscripcion rol,
+        boolean invitacionPendiente) {
 
     /** Una fila de Mis inscripciones de {@code usuarioId}. */
     public static InscripcionResumen de(Inscripcion inscripcion, Long usuarioId) {
+        return de(inscripcion, usuarioId, false);
+    }
+
+    /** {@code invitacionPendiente}: el capitán lo invitó (a la nómina o a un reemplazo) y todavía no respondió. */
+    public static InscripcionResumen de(Inscripcion inscripcion, Long usuarioId, boolean invitacionPendiente) {
         Equipo equipo = inscripcion.getEquipo();
         return new InscripcionResumen(inscripcion.getId(), inscripcion.getTorneo().getId(),
                 TorneoDeInscripcion.de(inscripcion.getTorneo()),
                 inscripcion.getUsuario() == null ? null : inscripcion.getUsuario().getId(), inscripcion.getEstado(),
                 inscripcion.getCreadoEn(), inscripcion.getModificadoEn(),
-                EquipoInscripto.de(equipo), RolEnInscripcion.de(inscripcion, usuarioId));
+                EquipoInscripto.de(equipo), RolEnInscripcion.de(inscripcion, usuarioId), invitacionPendiente);
     }
 }

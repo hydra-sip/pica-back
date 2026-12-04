@@ -3,6 +3,7 @@ package com.hydra.pica.plataforma_pica.equipo.domain;
 import com.hydra.pica.plataforma_pica.common.domain.AuditableEntity;
 import com.hydra.pica.plataforma_pica.user.domain.Usuario;
 import java.math.BigDecimal;
+import java.time.Instant;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.EmbeddedId;
@@ -44,6 +45,14 @@ public class Nomina extends AuditableEntity {
     @Column(name = "pct_premio", precision = 5, scale = 2)
     private BigDecimal pctPremio;
 
+    /**
+     * Cuándo el jugador aceptó su lugar; nulo mientras la invitación del capitán está pendiente. El capitán entra
+     * aceptado. La inscripción no sale de borrador con alguien pendiente, así que una nómina activa no los tiene.
+     */
+    @Setter
+    @Column(name = "aceptada_en")
+    private Instant aceptadaEn;
+
     public Nomina(Long usuarioId, Long equipoId, Long inscripcionId) {
         this.id = new NominaId(usuarioId, equipoId, inscripcionId);
     }
@@ -51,5 +60,9 @@ public class Nomina extends AuditableEntity {
     public Nomina(Long usuarioId, Long equipoId, Long inscripcionId, BigDecimal pctPremio) {
         this(usuarioId, equipoId, inscripcionId);
         this.pctPremio = pctPremio;
+    }
+
+    public boolean estaAceptada() {
+        return aceptadaEn != null;
     }
 }

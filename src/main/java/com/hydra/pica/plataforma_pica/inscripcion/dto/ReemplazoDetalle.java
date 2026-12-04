@@ -9,13 +9,16 @@ public record ReemplazoDetalle(
         UsuarioPublico sale,
         UsuarioPublico entra,
         Instant reemplazadoEn,
-        UsuarioPublico realizadoPor) {
+        UsuarioPublico realizadoPor,
+        boolean pendiente) {
 
     public static ReemplazoDetalle de(Reemplazo reemplazo) {
         return new ReemplazoDetalle(
                 UsuarioPublico.desde(reemplazo.getSale()),
                 UsuarioPublico.desde(reemplazo.getEntra()),
-                reemplazo.getCreadoEn(),
-                UsuarioPublico.desde(reemplazo.getRealizadoPor()));
+                // el cambio se hace cuando el que entra acepta; mientras está pendiente, cuándo se propuso
+                reemplazo.estaPendiente() ? reemplazo.getCreadoEn() : reemplazo.getAceptadoEn(),
+                UsuarioPublico.desde(reemplazo.getRealizadoPor()),
+                reemplazo.estaPendiente());
     }
 }

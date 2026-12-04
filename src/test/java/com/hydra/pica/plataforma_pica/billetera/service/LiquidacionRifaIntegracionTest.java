@@ -19,6 +19,7 @@ import com.hydra.pica.plataforma_pica.common.error.CodigoError;
 import com.hydra.pica.plataforma_pica.inscripcion.dto.InscripcionEquipoRequest;
 import com.hydra.pica.plataforma_pica.inscripcion.dto.RepartoIntegrante;
 import com.hydra.pica.plataforma_pica.inscripcion.service.InscripcionService;
+import com.hydra.pica.plataforma_pica.inscripcion.service.InvitacionInscripcionService;
 import com.hydra.pica.plataforma_pica.inscripcion.service.PagoInscripcionService;
 import com.hydra.pica.plataforma_pica.rifa.dto.PremioRifaRequest;
 import com.hydra.pica.plataforma_pica.rifa.dto.RifaDetalle;
@@ -70,6 +71,7 @@ class LiquidacionRifaIntegracionTest {
     @Autowired private VentaRifaService ventaRifaService;
     @Autowired private TicketService ticketService;
     @Autowired private InscripcionService inscripcionService;
+    @Autowired private InvitacionInscripcionService invitaciones;
     @Autowired private PagoInscripcionService pagoInscripcionService;
     @Autowired private RifaRepository rifaRepository;
     @Autowired private UsuarioRepository usuarioRepository;
@@ -443,6 +445,9 @@ class LiquidacionRifaIntegracionTest {
         saldo(equipo[0], "10000.00");
         long inscripcion = inscripcionService.crear(equipo[0], torneo, new InscripcionEquipoRequest(null,
                 "Los de la Rifa", List.of(equipo[1], equipo[2], equipo[3]))).id();
+        for (int i = 1; i < 4; i++) {
+            invitaciones.aceptar(equipo[i], inscripcion);
+        }
         inscripcionService.confirmar(equipo[0], inscripcion, true);
         pagoInscripcionService.pagar(equipo[0], inscripcion);
         inscripcionService.cambiarReparto(equipo[0], inscripcion, List.of(

@@ -140,6 +140,8 @@ ORG=$(login demo_organizador "$CLAVE")
 ARB=$(login demo_arbitro "$CLAVE")
 CAP1=$(login "${P}_capitan1" "$CLAVE")
 CAP2=$(login "${P}_capitan2" "$CLAVE")
+JUG1=$(login "${P}_jugador1" "$CLAVE")
+JUG2=$(login "${P}_jugador2" "$CLAVE")
 
 # --- torneo -----------------------------------------------------------------------------------------------------
 NOMBRE="Demo check-in $CLAVE_TORNEO $(TZ=$ZONA date -d "@$PARTIDO_EPOCH" '+%d/%m %H:%M')"
@@ -187,18 +189,20 @@ api PUT "/torneos/$TORNEO/checkin" "$ORG" "$(jq -nc --argjson v "$VENTANA" \
     '{minAntes: $v, duracion: $v, sinPresentes: "REPROGRAMAR"}')" >/dev/null
 echo "  publicado, con demo_arbitro designado y la ventana de check-in configurada"
 
-# inscribir TOKEN EQUIPO JUGADOR_ID: borrador con la nómina, confirmación y pago simulado
+# inscribir TOKEN EQUIPO JUGADOR_ID TOKEN_JUGADOR: borrador con la nómina, el jugador acepta la invitación,
+# confirmación y pago simulado
 inscribir() {
     local id
     id=$(api POST "/torneos/$TORNEO/inscripciones" "$1" "$(jq -nc --arg e "$2" --argjson j "$3" \
         '{nombreEquipoNuevo: $e, nomina: [$j]}')" | jq -r .id)
+    api PUT "/inscripciones/$id/invitacion" "$4" >/dev/null
     api PUT "/inscripciones/$id/confirmar" "$1" '{"reglamentoAceptado": true}' >/dev/null
     api POST "/inscripciones/$id/pago" "$1" >/dev/null
 }
 EQUIPO1="Rojos $CLAVE_TORNEO"
 EQUIPO2="Azules $CLAVE_TORNEO"
-inscribir "$CAP1" "$EQUIPO1" "$JUG1_ID"
-inscribir "$CAP2" "$EQUIPO2" "$JUG2_ID"
+inscribir "$CAP1" "$EQUIPO1" "$JUG1_ID" "$JUG1"
+inscribir "$CAP2" "$EQUIPO2" "$JUG2_ID" "$JUG2"
 echo "  inscriptos y pagos: $EQUIPO1 (${P}_capitan1) y $EQUIPO2 (${P}_capitan2)"
 
 api POST "/torneos/$TORNEO/cerrar-inscripcion" "$ORG" >/dev/null

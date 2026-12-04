@@ -198,6 +198,7 @@ DELETE FROM usuario_equipo
     WHERE equipo_id IN (SELECT id FROM equipo WHERE capitan_id IN (SELECT id FROM humo_u));
 DELETE FROM equipo WHERE capitan_id IN (SELECT id FROM humo_u);
 DELETE FROM torneo WHERE id IN (SELECT id FROM humo_tor);
+DELETE FROM notificacion WHERE usuario_id IN (SELECT id FROM humo_u);
 DELETE FROM usuario_rol WHERE usuario_id IN (SELECT id FROM humo_u) OR rol_id IN (SELECT id FROM humo_r);
 DELETE FROM rol_permiso WHERE rol_id IN (SELECT id FROM humo_r);
 DELETE FROM usuario WHERE id IN (SELECT id FROM humo_u);
@@ -502,6 +503,14 @@ pedir 409:NOMINA_INVALIDA PUT /api/v1/inscripciones/{id}/confirmar "/api/v1/insc
 EQUIPO_ID=$(campo .equipo.id)
 pedir 200 PUT /api/v1/inscripciones/{id} "/api/v1/inscripciones/$INSCRIPCION_ID" "$USUARIO" \
     "$(jq -nc --argjson e "$EQUIPO_ID" --argjson s "$SALE_ID" '{equipoId: $e, nomina: [$s]}')"
+# el que sumó el capitán queda invitado: hasta que acepte no se confirma
+pedir 409:NOMINA_PENDIENTE PUT /api/v1/inscripciones/{id}/confirmar "/api/v1/inscripciones/$INSCRIPCION_ID/confirmar" "$USUARIO" '{"reglamentoAceptado":true}'
+pedir 404:INVITACION_NO_ENCONTRADA PUT /api/v1/inscripciones/{id}/invitacion "/api/v1/inscripciones/$INSCRIPCION_ID/invitacion" "$USUARIO"
+pedir 404:INVITACION_NO_ENCONTRADA DELETE /api/v1/inscripciones/{id}/invitacion "/api/v1/inscripciones/$INSCRIPCION_ID/invitacion" "$USUARIO"
+# el invitado se cargó por SQL y no tiene sesión: acepta por la base
+sql <<SQL >/dev/null
+UPDATE nomina SET aceptada_en = now() WHERE inscripcion_id = $INSCRIPCION_ID;
+SQL
 pedir 200 PUT /api/v1/inscripciones/{id}/confirmar "/api/v1/inscripciones/$INSCRIPCION_ID/confirmar" "$USUARIO" '{"reglamentoAceptado":true}'
 pedir 200 GET /api/v1/inscripciones/{id}/resumen-pago "/api/v1/inscripciones/$INSCRIPCION_ID/resumen-pago" "$USUARIO"
 pedir 200 POST /api/v1/inscripciones/{id}/pago "/api/v1/inscripciones/$INSCRIPCION_ID/pago" "$USUARIO"
