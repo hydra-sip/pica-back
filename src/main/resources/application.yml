@@ -71,7 +71,7 @@ spring:
               - profile
               - email
 
-# En staging el HTTPS lo atiende Caddy: sin esto, Spring arma las URLs (la vuelta de Google) con http://
+# En Railway el HTTPS lo atiende el proxy: sin esto, Spring arma las URLs (la vuelta de Google) con http://
 server:
   forward-headers-strategy: framework
 

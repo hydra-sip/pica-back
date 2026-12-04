@@ -40,7 +40,6 @@ info:
 
 servers:
   - {url: 'http://localhost:8080', description: Local}
-  - {url: 'https://pica-hydra.duckdns.org', description: Staging (EC2 en São Paulo, ver infra/README.md)}
 
 tags:
   - {name: Auth, description: 'Registro, verificación, login, refresh, Google. HU-101/102, Mateo.'}
