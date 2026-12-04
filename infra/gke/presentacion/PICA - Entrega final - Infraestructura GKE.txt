@@ -1,0 +1,45 @@
+PICA - Entrega final - Infraestructura GKE
+==========================================
+
+El detalle y los comandos están en infra/gke/README.md.
+
+
+EL RELOJ
+--------
+
+Cómo se sincroniza
+- Los nodos de GKE (Container-Optimized OS) toman la hora del servidor NTP de Google, por el metadata server (metadata.google.internal).
+- Los contenedores no tienen reloj propio: usan el del nodo, en UTC.
+- En producción la hora la manejan Railway y Supabase.
+
+Dónde importa en PICA
+- JWT: el access token vence a los 15 minutos y la API lo valida sin tolerancia. Si una réplica lo emite y otra lo valida, cuenta la diferencia entre sus nodos: con NTP, milisegundos.
+- Retiro a la wallet: el permiso vence a la hora, y el contrato PasarelaRetiros lo compara con el block.timestamp de Base Sepolia.
+- Sorteos con drand (una ronda cada 3 s): la ronda sale de una fecha anunciada, no del reloj. En los grupos es la del cierre más 2 minutos, para que la lista quede sellada antes de que salga la ronda.
+- Check-in: 2 minutos de tolerancia en cada extremo de la ventana, por la diferencia entre el reloj del jugador y el del servidor.
+- Tareas automáticas: cierres, sorteos, liquidaciones y devoluciones cada 60 s; confirmaciones, ausencias y avisos de check-in cada 30 s; la detección de fraude a las 3 UTC.
+
+Entre réplicas
+- ShedLock toma la hora de Postgres para el candado (usingDbTime), no la de cada réplica: dos réplicas con relojes algo distintos no corren la misma tarea a la vez.
+- La hora de la base es la del primario. Después de un failover es la del otro nodo, que también sincroniza con NTP.
+
+
+LIMITACIONES
+------------
+
+Del ambiente
+- Una sola zona (us-central1-a). Un cluster regional cuesta bastante más.
+- Nodos spot: GCP puede llevárselos con 30 s de aviso. Los pods se mudan y, si estaba el primario de Postgres, la base hace failover (unos 10 s de errores).
+- Con un solo nodo de apps, la segunda réplica de la web, de Artemis y de Postgres espera a que el autoscaler sume otro nodo: la anti-afinidad es obligatoria.
+- Postgres replica de forma asíncrona: si el primario muere de golpe, se pueden perder las últimas transacciones.
+- Usa los mismos contratos de Base Sepolia que producción: un retiro en este ambiente gasta los fondos de producción.
+- El login con Google no anda (el cliente OAuth es el de producción).
+- Grafana se ve solo por port-forward.
+
+Del endurecimiento (PICA-521 a 526: hecho y probado en GKE)
+- Sin token de Kubernetes en los pods, NetworkPolicies con todo cerrado por defecto, contenedores sin root y con el disco de solo lectura, réplicas en nodos distintos y TLS entre la API y Artemis.
+- El certificado de Artemis dura 90 días y se renueva solo, pero Artemis no lo vuelve a leer: hay que reiniciar los brokers.
+- El certificado nombra 2 brokers: con más hay que sumar sus nombres.
+- Postgres sale a la API de Kubernetes por 443 y 6443 hacia cualquier IP, y la API de PICA por 443 hacia cualquier IP pública: una NetworkPolicy no filtra por dominio.
+- La IP de kube-dns está fija en el overlay de GKE: si se recrea el cluster con otro rango, hay que cambiarla.
+- Cambiar la afinidad de Postgres reinicia sus instancias (al aplicarla hubo unos 25 s de errores).

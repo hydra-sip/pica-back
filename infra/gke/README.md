@@ -88,3 +88,33 @@ Con PICA levantado (`levantar.sh`), cuatro terminales y el navegador. `demo.sh` 
 8. **Al terminar:** `./apagar.sh`.
 
 Para que el paso 7 tenga datos: `preparar-demo-final.sh` contra el host (ver arriba), o crear un torneo a mano como admin.
+
+## El reloj (PICA-527)
+
+Los nodos de GKE (Container-Optimized OS) sincronizan la hora con el servidor NTP de Google por el metadata server (`metadata.google.internal`). Los contenedores no tienen reloj propio: usan el del nodo, en UTC. Producción no pasa por acá: la hora la manejan Railway y Supabase.
+
+Dónde importa en PICA:
+
+- **JWT:** el access token vence a los 15 minutos (`APP_AUTH_ACCESS_TTL`) y la API lo valida sin tolerancia de reloj. Si una réplica lo emite y otra lo valida, cuenta la diferencia entre los relojes de sus nodos, que con NTP es de milisegundos.
+- **Retiro a la wallet:** el permiso vence a la hora (`APP_CRIPTO_RETIROS_VIGENCIA`). El contrato `PasarelaRetiros` lo compara con el `block.timestamp` de Base Sepolia, así que un reloj corrido le acorta o le alarga esa hora al usuario.
+- **Sorteos:** la semilla es una ronda de drand (quicknet, una cada 3 s). La ronda sale de una fecha anunciada, no del reloj: la de sorteo en las rifas, y la de cierre más 2 minutos en los grupos (`SorteoGrupos.MARGEN_DEL_CIERRE`). Ese margen está para que la tarea de cierre, que revisa cada 60 s, selle la lista antes de que salga la ronda, y cubre también una diferencia de reloj.
+- **Check-in:** la ventana tiene 2 minutos de tolerancia en cada extremo (`APP_PARTIDOS_TOLERANCIA_CHECKIN`), por la diferencia entre el reloj del jugador y el del servidor.
+- **Tareas automáticas:** cada 60 s, los cierres de inscripciones y de rifas, los sorteos, las liquidaciones y las devoluciones de retiros vencidos; cada 30 s, las confirmaciones de resultados, las ausencias y los avisos de check-in. La detección de fraude corre a las 3 (cron en UTC, medianoche en Argentina).
+- **Entre réplicas:** el candado de ShedLock usa la hora de Postgres (`usingDbTime`), no la de cada réplica. Así, dos réplicas con relojes algo distintos no corren la misma tarea a la vez. La hora de la base es la del primario; después de un failover pasa a ser la del otro nodo, que también sincroniza con NTP.
+
+## Limitaciones
+
+- **Una sola zona** (us-central1-a): si se cae la zona, se cae PICA. Un cluster regional cuesta bastante más.
+- **Nodos spot:** GCP puede llevárselos con 30 s de aviso. Los pods se mudan a otro nodo y, si estaba el primario de Postgres, la base hace failover (unos 10 s de errores). Con un solo nodo de apps, la segunda réplica de la web, de Artemis y de Postgres queda `Pending` (la anti-afinidad es obligatoria, PICA-525) hasta que el autoscaler suma otro.
+- **Postgres asíncrono:** si el primario muere de golpe, se pueden perder las últimas transacciones que no llegaron a la réplica.
+- **Los mismos contratos que producción** en Base Sepolia (`PasarelaCargas` y `PasarelaRetiros`): un retiro en este ambiente gasta los fondos que usa producción.
+- **Login con Google:** no anda (el cliente OAuth es el de producción).
+- **Grafana:** solo por `port-forward`, no tiene Ingress.
+- **Del endurecimiento (PICA-521 a 526),** que está hecho y probado en GKE, quedan estas salvedades:
+  - El certificado de Artemis dura 90 días y cert-manager lo renueva, pero Artemis no lo vuelve a leer: hace falta un `rollout restart`.
+  - Los nombres del certificado son los de 2 brokers. Con más réplicas de Artemis hay que sumar `artemis-N` en `base/tls-artemis.yaml`.
+  - Postgres sale a 443 y 6443 hacia cualquier IP, para hablar con la API de Kubernetes. No está acotado a la IP del control plane.
+  - La API sale a 443 hacia cualquier IP pública (Cloud Storage, drand, el RPC de Base Sepolia, Discord): una NetworkPolicy no filtra por nombre de dominio.
+  - La IP de kube-dns (10.30.0.10, por NodeLocal DNSCache) está fija en `gke/kustomization.yaml`. Si el cluster se recrea con otro rango de Services, hay que cambiarla.
+  - Cambiar la afinidad de Postgres reinicia sus instancias: al aplicar la PICA-525 hubo unos 25 s de errores.
+- **En kind** los archivos quedan en el `/tmp` de cada pod: cada réplica ve solo los que subió ella y se pierden al reiniciarla. En GKE van a Cloud Storage.
