@@ -34,6 +34,13 @@ spec:
     spec:
       serviceAccountName: pica-api
       automountServiceAccountToken: false
+      # Sin root y con lo mínimo (PICA-523). El usuario va en números: la imagen dice «pica» y con un nombre el
+      # kubelet no puede comprobar runAsNonRoot. 999 es el uid de pica en la imagen.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        seccompProfile: { type: RuntimeDefault }
       terminationGracePeriodSeconds: 40
       topologySpreadConstraints:
         - maxSkew: 1
@@ -46,6 +53,13 @@ spec:
         - name: espera-postgres
           image: postgres:16-alpine
           command: [sh, -c, "until pg_isready -h pica-db-rw -p 5432 -q; do echo esperando a postgres; sleep 2; done"]
+          # la imagen corre como root: el usuario postgres (70) alcanza para pg_isready
+          securityContext:
+            runAsUser: 70
+            runAsGroup: 70
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+            readOnlyRootFilesystem: true
           resources:
             requests: { cpu: 10m, memory: 16Mi }
       containers:
@@ -59,6 +73,14 @@ spec:
             - { name: SERVER_SHUTDOWN, value: graceful }
           ports:
             - { name: http, containerPort: 8080 }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+            readOnlyRootFilesystem: true
+          # el disco es de solo lectura: en /tmp escriben la JVM (hsperfdata), Tomcat (su carpeta de trabajo y los
+          # archivos subidos mientras llegan) y, en kind, el almacenamiento local (pica-archivos)
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
           # el arranque (Flyway incluido) puede tardar: hasta 3 minutos antes de que cuente la vida
           startupProbe:
             httpGet: { path: /actuator/health, port: http }
@@ -80,6 +102,9 @@ spec:
           resources:
             requests: { cpu: 250m, memory: 640Mi }
             limits: { memory: 896Mi }
+      volumes:
+        - name: tmp
+          emptyDir: {}
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget
