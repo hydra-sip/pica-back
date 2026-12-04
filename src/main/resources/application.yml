@@ -79,10 +79,19 @@ management:
   endpoints:
     web:
       exposure:
+        # En GKE suma prometheus con MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE=health,info,prometheus (PICA-516): lo
+        # lee Prometheus desde dentro del cluster, y el ingress no lo publica
         include: health,info
   endpoint:
     health:
       show-details: always
+  metrics:
+    tags:
+      application: pica-back
+    distribution:
+      # los buckets de la latencia: con ellos Grafana saca el p95 de los pedidos
+      percentiles-histogram:
+        http.server.requests: true
   # El mail es opcional (sin MAIL_HOST el link va al log): que no deje la API en DOWN
   health:
     mail:

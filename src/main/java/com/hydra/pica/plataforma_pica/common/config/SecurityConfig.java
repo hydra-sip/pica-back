@@ -60,6 +60,8 @@ public class SecurityConfig {
                         // angostar o quitar este permiso cuando corresponda.
                         .requestMatchers(
                                 "/actuator/health",
+                                // solo existe si se expone (en GKE, PICA-516); Prometheus lo lee por dentro del cluster
+                                "/actuator/prometheus",
                                 "/api/v1/auth/**",
                                 "/oauth2/**",
                                 "/login/oauth2/**",
