@@ -163,6 +163,15 @@ app:
       chain-hash: 52db9ba70e0cc0f6eaf7803dd07447a1f5477735fd3f661792ba94600c84e971
       genesis: 1692803367   # segundos desde 1970 en que salió la ronda 1
       periodo: 3            # segundos entre rondas
+  # El broker del tiempo real (PICA-514): simple, en memoria (una sola réplica), o relay, un ActiveMQ Artemis con STOMP
+  # que reparte los eventos entre todas las réplicas
+  realtime:
+    tipo: ${APP_REALTIME_TIPO:simple}
+    relay:
+      host: ${APP_REALTIME_RELAY_HOST:localhost}
+      puerto: ${APP_REALTIME_RELAY_PUERTO:61613}
+      usuario: ${APP_REALTIME_RELAY_USUARIO:guest}
+      clave: ${APP_REALTIME_RELAY_CLAVE:guest}
   # Los archivos que se suben (PICA-200): local, en una carpeta, o supabase, en un bucket privado de Storage
   almacenamiento:
     tipo: ${APP_ALMACENAMIENTO_TIPO:local}

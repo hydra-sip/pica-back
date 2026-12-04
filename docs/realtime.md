@@ -239,3 +239,19 @@ La prueba en [RnfTre01Test.java](file:///home/baiza/Documentos/Programacion/SIP/
 | **Veredicto** | **CUMPLE ✓** | **CUMPLE ✓** | **Aprobado** |
 
 *El percentil 95 obtenido (menor a 0.5 milisegundos) se encuentra más de 10.000 veces por debajo del límite de 5 segundos exigido por la cátedra.*
+
+## 6. Varias réplicas: el relay a ActiveMQ Artemis (PICA-514)
+
+Con el broker simple, que es el de siempre, cada réplica de la API tiene su propio broker en memoria: un evento publicado en una no les llega a los clientes conectados a otra. Con `APP_REALTIME_TIPO=relay`, las réplicas usan un **ActiveMQ Artemis** por STOMP (`enableStompBrokerRelay`), y el cliente no cambia nada.
+
+| Variable | Default | Qué es |
+|---|---|---|
+| `APP_REALTIME_TIPO` | `simple` | `simple` (una réplica) o `relay` |
+| `APP_REALTIME_RELAY_HOST` | `localhost` | dónde está Artemis |
+| `APP_REALTIME_RELAY_PUERTO` | `61613` | el puerto STOMP |
+| `APP_REALTIME_RELAY_USUARIO` / `_CLAVE` | `guest` | el usuario de Artemis |
+
+- **Artemis y no RabbitMQ:** RabbitMQ rechaza las barras después de `/topic/` (`/topic/torneos/5` da `Invalid destination`), así que habría que pasar los destinos del front a puntos. Artemis las acepta, y `/topic/...` funciona como pub/sub.
+- **La cola de cada usuario:** `/user/queue/notificaciones` cruza de réplica por dos topics de difusión, `/topic/unresolved-user-destination` y `/topic/simp-user-registry`. Ningún cliente se puede suscribir a ellos, porque solo se aceptan `/topic/torneos/{id}` y `/topic/rifas/{id}`.
+- **Dependencia:** el relay usa solo `reactor-netty-core`, con el cliente TCP armado en `WebSocketConfig`. Con `reactor-netty-http`, Spring Boot pasaría a usar Netty como cliente HTTP de los `RestClient`.
+- **Prueba:** `RelayEntreReplicasIntegracionTest` levanta dos instancias de la API sobre la misma base y un Artemis con Testcontainers. Lo que publica una réplica le llega al cliente conectado a la otra, en un topic y en la cola de un usuario. Con el broker simple, esos dos casos fallan.

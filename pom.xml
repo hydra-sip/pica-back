@@ -59,6 +59,12 @@
             <groupId>org.flywaydb</groupId>
             <artifactId>flyway-core</artifactId>
         </dependency>
+        <!-- El cliente TCP del relay STOMP (PICA-514). Solo core: con reactor-netty-http, Spring Boot pasaría a usar
+             Netty como cliente HTTP de los RestClient -->
+        <dependency>
+            <groupId>io.projectreactor.netty</groupId>
+            <artifactId>reactor-netty-core</artifactId>
+        </dependency>
         <dependency>
             <groupId>org.flywaydb</groupId>
             <artifactId>flyway-database-postgresql</artifactId>

@@ -1,6 +1,7 @@
 package com.hydra.pica.plataforma_pica.common.config;
 
 import java.util.List;
+import java.util.regex.Pattern;
 
 import com.hydra.pica.plataforma_pica.common.security.JwtService;
 import com.hydra.pica.plataforma_pica.common.security.VersionesDeSesion;
@@ -31,6 +32,7 @@ import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerCo
 public class WebSocketSeguridadConfig implements WebSocketMessageBrokerConfigurer {
 
     private static final String BEARER = "Bearer ";
+    private static final Pattern TOPIC_PUBLICO = Pattern.compile("/topic/(torneos|rifas)/\\d+");
 
     private final JwtService jwtService;
     private final VersionesDeSesion versionesDeSesion;
@@ -89,6 +91,11 @@ public class WebSocketSeguridadConfig implements WebSocketMessageBrokerConfigure
         }
         if (destino.startsWith("/queue/")) {
             throw new AccessDeniedException("Las colas se piden por /user/queue/...");
+        }
+        // Solo los de un torneo o una rifa (PICA-514): con el relay, los topics de difusión entre réplicas llevan lo
+        // de cada usuario, y suscribirse a ellos sería ver las notificaciones de todos
+        if (destino.startsWith("/topic/") && !TOPIC_PUBLICO.matcher(destino).matches()) {
+            throw new AccessDeniedException("Solo se puede seguir un torneo o una rifa");
         }
         if (destino.startsWith("/user/") && accesor.getUser() == null) {
             throw new AccessDeniedException("Hace falta iniciar sesión para recibir notificaciones");
