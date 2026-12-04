@@ -37,6 +37,13 @@ spec:
           whenUnsatisfiable: ScheduleAnyway
           labelSelector:
             matchLabels: { app: pica-api }
+      # sin la base Hibernate no arranca y el pod se reinicia: que espere a que Postgres atienda
+      initContainers:
+        - name: espera-postgres
+          image: postgres:16-alpine
+          command: [sh, -c, "until pg_isready -h postgres -p 5432 -q; do echo esperando a postgres; sleep 2; done"]
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
       containers:
         - name: api
           image: pica-back

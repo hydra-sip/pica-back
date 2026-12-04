@@ -11,6 +11,13 @@ configMapGenerator:
     namespace: pica
     envs: [ambiente.env]
     options: { disableNameSuffixHash: true }
+  # el tablero de Grafana (PICA-519): el sidecar del Grafana del TPI levanta los ConfigMap con esta etiqueta
+  - name: pica-tablero
+    namespace: pica
+    files: [tablero-pica.json]
+    options:
+      disableNameSuffixHash: true
+      labels: { grafana_dashboard: "1" }
 patches:
   - path: parches.yaml
 replacements:
