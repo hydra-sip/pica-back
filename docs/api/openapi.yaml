@@ -416,7 +416,8 @@ paths:
         Un usuario con el mail sin verificar (`PENDIENTE_VERIFICACION`) no se puede pasar a `ACTIVO` a mano:
         se activa solo cuando verifica.
         Un usuario dado de baja no se modifica: 404, primero hay que reactivarlo.
-        403 `USUARIO_PROTEGIDO` (el Admin del sistema).
+        403 `USUARIO_PROTEGIDO` (el Admin del sistema), `SIN_PERMISO` (el usuario tiene permisos que quien
+        edita no tiene: cambiarle el mail es poder entrar como él; `permisos` dice cuáles).
         404 `USUARIO_NO_ENCONTRADO`, `PERSONA_NO_ENCONTRADA`.
         409 `USERNAME_DUPLICADO`, `EMAIL_DUPLICADO`, `PERSONA_INACTIVA`, `PERSONA_CON_USUARIO`,
         `EMAIL_NO_VERIFICADO` (se manda `estado: ACTIVO` y el mail no está verificado; en el login el mismo
@@ -465,7 +466,8 @@ paths:
       x-permiso: USUARIO_EDITAR
       description: >-
         El admin define una temporal y se la pasa por fuera. Revoca los refresh tokens.
-        403 `USUARIO_PROTEGIDO`, `ACCION_SOBRE_SI_MISMO` (la clave propia se cambia con `PUT /me/password`).
+        403 `USUARIO_PROTEGIDO`, `ACCION_SOBRE_SI_MISMO` (la clave propia se cambia con `PUT /me/password`),
+        `SIN_PERMISO` (el usuario tiene permisos que quien resetea no tiene; `permisos` dice cuáles).
         404 `USUARIO_NO_ENCONTRADO` (también si está dado de baja).
       parameters: [{$ref: '#/components/parameters/id'}]
       requestBody:
