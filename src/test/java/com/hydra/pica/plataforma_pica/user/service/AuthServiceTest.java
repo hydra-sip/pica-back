@@ -327,7 +327,7 @@ class AuthServiceTest {
         usuario.setEmailVerificado(false);
         when(usuarioRepository.findByGoogleSub("sub-google-2002")).thenReturn(Optional.empty());
         when(usuarioRepository.findByEmailIgnoreCase("juan@example.com")).thenReturn(Optional.of(usuario));
-        when(usuarioRepository.save(usuario)).thenReturn(usuario);
+        when(usuarioRepository.saveAndFlush(usuario)).thenReturn(usuario);
 
         Usuario vinculado = authService.procesarLoginGoogle("sub-google-2002", "juan@example.com", true, "Juan", "Pérez");
 
@@ -336,6 +336,36 @@ class AuthServiceTest {
         assertThat(vinculado.isEmailVerificado()).isTrue();
         assertThat(vinculado.getEstado()).isEqualTo(EstadoUsuario.ACTIVO);
         verifyNoInteractions(usuarioService);
+    }
+
+    @Test
+    void vincularUnaCuentaSinVerificarBorraLaClaveYCierraLasSesiones() {
+        // pre-registro: alguien se registró con este mail y una clave suya, y el dueño del mail entra con Google
+        usuario.setEstado(EstadoUsuario.PENDIENTE_VERIFICACION);
+        usuario.setEmailVerificado(false);
+        when(usuarioRepository.findByGoogleSub("sub-google-2003")).thenReturn(Optional.empty());
+        when(usuarioRepository.findByEmailIgnoreCase("juan@example.com")).thenReturn(Optional.of(usuario));
+        when(usuarioRepository.saveAndFlush(usuario)).thenReturn(usuario);
+
+        Usuario vinculado = authService.procesarLoginGoogle("sub-google-2003", "juan@example.com", true, "Juan", "Pérez");
+
+        assertThat(vinculado.getPasswordHash()).isNull();
+        verify(refreshTokenRepository).revocarActivosPorUsuario(any(), any());
+        verify(usuarioRepository).incrementarVersionSesion(42L);
+    }
+
+    @Test
+    void vincularUnaCuentaVerificadaConservaLaClaveYLasSesiones() {
+        when(usuarioRepository.findByGoogleSub("sub-google-2004")).thenReturn(Optional.empty());
+        when(usuarioRepository.findByEmailIgnoreCase("juan@example.com")).thenReturn(Optional.of(usuario));
+        when(usuarioRepository.saveAndFlush(usuario)).thenReturn(usuario);
+
+        Usuario vinculado = authService.procesarLoginGoogle("sub-google-2004", "juan@example.com", true, "Juan", "Pérez");
+
+        assertThat(vinculado.getGoogleSub()).isEqualTo("sub-google-2004");
+        assertThat(vinculado.getPasswordHash()).isEqualTo("hash");
+        verify(refreshTokenRepository, never()).revocarActivosPorUsuario(any(), any());
+        verify(usuarioRepository, never()).incrementarVersionSesion(any());
     }
 
     @Test
