@@ -14,13 +14,14 @@ public class AlmacenamientoConfig {
     /**
      * Dónde se guardan los archivos que se suben, como el PDF del reglamento (PICA-200).
      *
-     * @param tipo {@code local} (por defecto) o {@code supabase}
+     * @param tipo {@code local} (por defecto), {@code supabase} o {@code gcs}
      * @param local la carpeta; sin valor, {@code pica-archivos} en la carpeta temporal del sistema
      * @param supabase el proyecto, la clave service_role y el bucket (privado: los archivos los sirve la API)
+     * @param gcs el bucket de Cloud Storage (PICA-517); la cuenta la pone GKE con Workload Identity
      */
     @ConfigurationProperties(prefix = "app.almacenamiento")
     public record AlmacenamientoProperties(@DefaultValue("local") String tipo, @DefaultValue Local local,
-            @DefaultValue Supabase supabase) {
+            @DefaultValue Supabase supabase, @DefaultValue Gcs gcs) {
 
         public record Local(String directorio) {
 
@@ -32,6 +33,15 @@ public class AlmacenamientoConfig {
         }
 
         public record Supabase(String url, String clave, @DefaultValue("reglamentos") String bucket) {
+        }
+
+        /**
+         * @param bucket   privado: los archivos los sirve la API
+         * @param url      la API de Cloud Storage
+         * @param metadata el servidor de metadata del pod, que da el token de la cuenta de servicio
+         */
+        public record Gcs(String bucket, @DefaultValue("https://storage.googleapis.com") String url,
+                          @DefaultValue("http://metadata.google.internal") String metadata) {
         }
     }
 }
