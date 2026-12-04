@@ -7,6 +7,7 @@ import com.hydra.pica.plataforma_pica.common.config.PartidoConfig.PartidoPropert
 import com.hydra.pica.plataforma_pica.partido.repository.PartidoRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -31,6 +32,8 @@ public class AusenciaAutomatica {
     private boolean activa = true;
 
     @Scheduled(fixedDelayString = "${app.partidos.revision-plazos:30s}")
+
+    @SchedulerLock(name = "ausencia-automatica", lockAtLeastFor = "PT5S")
     void programada() {
         if (activa) {
             declararVencidas();

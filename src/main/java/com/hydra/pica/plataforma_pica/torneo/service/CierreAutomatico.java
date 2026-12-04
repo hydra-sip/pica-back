@@ -6,6 +6,7 @@ import java.time.Instant;
 import com.hydra.pica.plataforma_pica.torneo.repository.TorneoRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -31,6 +32,8 @@ public class CierreAutomatico {
     private boolean activo = true;
 
     @Scheduled(fixedDelayString = "${app.torneos.revision-cierres:60s}")
+
+    @SchedulerLock(name = "cierre-automatico-torneo", lockAtLeastFor = "PT5S")
     void programado() {
         if (activo) {
             cerrarVencidas();
