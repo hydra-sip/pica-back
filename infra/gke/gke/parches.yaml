@@ -1,0 +1,44 @@
+# Lo propio de GKE. HOST, BUCKET y CUENTA los reemplaza kustomize con los de ambiente.env.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pica-config
+  namespace: pica
+data:
+  APP_ALMACENAMIENTO_TIPO: gcs
+  APP_ALMACENAMIENTO_GCS_BUCKET: BUCKET
+  APP_WEB_URL: https://HOST
+  APP_CORS_ALLOWED_ORIGINS: https://HOST
+---
+# Workload Identity: los pods de la API entran a Cloud Storage como la cuenta de servicio de GCP, sin claves
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: pica-api
+  namespace: pica
+  annotations:
+    iam.gke.io/gcp-service-account: CUENTA
+---
+# El certificado lo pide cert-manager al emisor del TPI (Let's Encrypt, HTTP-01 por Traefik)
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: pica
+  namespace: pica
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt
+spec:
+  tls:
+    - hosts: [HOST]
+      secretName: pica-tls
+  rules:
+    - host: HOST
+      http:
+        paths:
+          - { path: /api, pathType: Prefix, backend: { service: { name: pica-api, port: { name: http } } } }
+          - { path: /ws, pathType: Prefix, backend: { service: { name: pica-api, port: { name: http } } } }
+          - { path: /oauth2, pathType: Prefix, backend: { service: { name: pica-api, port: { name: http } } } }
+          - { path: /login/oauth2, pathType: Prefix, backend: { service: { name: pica-api, port: { name: http } } } }
+          - { path: /.well-known, pathType: Prefix, backend: { service: { name: pica-api, port: { name: http } } } }
+          - { path: /actuator/health, pathType: Exact, backend: { service: { name: pica-api, port: { name: http } } } }
+          - { path: /, pathType: Prefix, backend: { service: { name: pica-web, port: { name: http } } } }

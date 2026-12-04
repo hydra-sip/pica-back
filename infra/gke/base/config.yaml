@@ -1,0 +1,21 @@
+# Lo que no es secreto. Lo propio de cada ambiente (almacenamiento, URL pública) lo pisa local/ o gke/.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pica-config
+data:
+  SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/pica
+  SPRING_DATASOURCE_USERNAME: pica
+  SPRING_DOCKER_COMPOSE_ENABLED: "false"
+  # Varias réplicas: el tiempo real por Artemis (PICA-514) y las métricas para Prometheus (PICA-516)
+  APP_REALTIME_TIPO: relay
+  APP_REALTIME_RELAY_HOST: artemis
+  APP_REALTIME_RELAY_PUERTO: "61613"
+  APP_REALTIME_RELAY_USUARIO: pica
+  MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,info,prometheus
+  APP_ALMACENAMIENTO_TIPO: local
+  APP_WEB_URL: http://localhost:8090
+  APP_CORS_ALLOWED_ORIGINS: http://localhost:8090
+  # La demo de la rifa sortea apenas se cierra la venta
+  APP_RIFAS_SORTEO_ANTICIPADO: "true"
+  JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=75

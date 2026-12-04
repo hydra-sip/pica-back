@@ -1,0 +1,11 @@
+# Prometheus (el del TPI) lee /actuator/prometheus de cada pod de la API (PICA-516)
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: pica-api
+  namespace: pica
+spec:
+  selector:
+    matchLabels: { app: pica-api }
+  podMetricsEndpoints:
+    - { port: http, path: /actuator/prometheus, interval: 15s }

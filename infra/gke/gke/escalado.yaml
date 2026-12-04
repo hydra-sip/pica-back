@@ -1,0 +1,25 @@
+# La API escala con KEDA (el del TPI) entre 2 y 6 réplicas: por pedidos por segundo, que Prometheus lee de
+# /actuator/prometheus (PICA-516), y por CPU. KEDA arma el HPA.
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: pica-api
+  namespace: pica
+spec:
+  scaleTargetRef: { name: pica-api }
+  minReplicaCount: 2
+  maxReplicaCount: 6
+  pollingInterval: 15
+  cooldownPeriod: 120
+  triggers:
+    - type: prometheus
+      name: pedidos-por-segundo
+      metadata:
+        serverAddress: http://monitoreo-prometheus.monitoring.svc:9090
+        # una réplica por cada 15 pedidos por segundo
+        query: sum(rate(http_server_requests_seconds_count{application="pica-back",uri!~"/actuator.*"}[1m])) or vector(0)
+        threshold: "15"
+    - type: cpu
+      metricType: Utilization
+      metadata:
+        value: "70"

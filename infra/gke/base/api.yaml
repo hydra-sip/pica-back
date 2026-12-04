@@ -1,0 +1,80 @@
+# La API: 2 réplicas como mínimo, una por nodo si se puede. En GKE la escala KEDA (gke/escalado.yaml).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: pica-api
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pica-api
+spec:
+  selector: { app: pica-api }
+  ports:
+    - { name: http, port: 8080 }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pica-api
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: pica-api }
+  # sin cortes: la nueva tiene que estar lista antes de bajar una vieja
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  template:
+    metadata:
+      labels: { app: pica-api }
+    spec:
+      serviceAccountName: pica-api
+      terminationGracePeriodSeconds: 40
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels: { app: pica-api }
+      containers:
+        - name: api
+          image: pica-back
+          envFrom:
+            - configMapRef: { name: pica-config }
+            - secretRef: { name: pica-secretos }
+          env:
+            # termina los pedidos en curso antes de apagarse
+            - { name: SERVER_SHUTDOWN, value: graceful }
+          ports:
+            - { name: http, containerPort: 8080 }
+          # el arranque (Flyway incluido) puede tardar: hasta 3 minutos antes de que cuente la vida
+          startupProbe:
+            httpGet: { path: /actuator/health, port: http }
+            periodSeconds: 5
+            failureThreshold: 36
+          readinessProbe:
+            httpGet: { path: /actuator/health, port: http }
+            periodSeconds: 5
+            failureThreshold: 3
+          # la vida sin la base: si la base se cae no hay que reiniciar la API, solo sacarla del tráfico
+          livenessProbe:
+            tcpSocket: { port: http }
+            periodSeconds: 10
+            failureThreshold: 3
+          lifecycle:
+            # que Traefik la saque de la lista antes de que deje de atender
+            preStop:
+              exec: { command: [sleep, "8"] }
+          resources:
+            requests: { cpu: 250m, memory: 640Mi }
+            limits: { memory: 896Mi }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: pica-api
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: { app: pica-api }

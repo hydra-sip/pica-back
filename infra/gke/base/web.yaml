@@ -1,0 +1,36 @@
+# El front: el build de React servido por nginx. Llama a la API por /api/v1 en el mismo host (Traefik reparte).
+apiVersion: v1
+kind: Service
+metadata:
+  name: pica-web
+spec:
+  selector: { app: pica-web }
+  ports:
+    - { name: http, port: 80 }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pica-web
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: pica-web }
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  template:
+    metadata:
+      labels: { app: pica-web }
+    spec:
+      containers:
+        - name: web
+          image: pica-web
+          ports:
+            - { name: http, containerPort: 80 }
+          readinessProbe:
+            httpGet: { path: /, port: http }
+            periodSeconds: 5
+          resources:
+            requests: { cpu: 25m, memory: 32Mi }
+            limits: { memory: 128Mi }

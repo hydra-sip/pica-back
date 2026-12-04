@@ -1,0 +1,22 @@
+# PICA en Kubernetes (PICA-518): lo común a kind (local/) y al cluster de GKE del TPI (gke/).
+# Los secretos (pica-secretos) no están acá: los crea levantar.sh o kind.sh.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: pica
+labels:
+  - pairs: { app.kubernetes.io/part-of: pica }
+resources:
+  - namespace.yaml
+  - config.yaml
+  - postgres.yaml
+  - artemis.yaml
+  - api.yaml
+  - web.yaml
+  - ingress.yaml
+images:
+  - name: pica-back
+    newName: ghcr.io/hydra-sip/pica-back
+    newTag: gke
+  - name: pica-web
+    newName: ghcr.io/hydra-sip/pica-web
+    newTag: dev
