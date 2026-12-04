@@ -86,6 +86,7 @@ public class VentaRifaService {
     public ReservaRifa reservar(Long usuarioId, Long rifaId, List<Integer> numeros) {
         Instant ahora = Instant.now(clock);
         Rifa rifa = buscarEnVenta(usuarioId, rifaId, ahora);
+        exigirTope(numeros);
         List<Integer> elegidos = validarNumeros(rifa, numeros);
 
         numeroRepository.liberarDelUsuario(rifaId, usuarioId);
@@ -216,6 +217,17 @@ public class VentaRifaService {
     }
 
     /** Sin repetidos y dentro del rango de la rifa; los devuelve en orden. */
+    // La reserva reemplaza la anterior del mismo usuario, así que el tope es por usuario y por rifa. La compra no lo
+    // necesita: solo compra lo que tiene reservado.
+    private void exigirTope(List<Integer> numeros) {
+        int maximo = rifaProperties.maximoPorReserva();
+        if (numeros.size() > maximo) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, CodigoError.RESERVA_SUPERA_EL_MAXIMO,
+                    "Se pueden reservar hasta " + maximo + " números por vez: sacá algunos de la selección")
+                    .con("maximo", maximo);
+        }
+    }
+
     private static List<Integer> validarNumeros(Rifa rifa, List<Integer> numeros) {
         List<ErrorCampo> errores = new ArrayList<>();
         if (new HashSet<>(numeros).size() != numeros.size()) {

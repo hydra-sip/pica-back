@@ -10,6 +10,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.stream.IntStream;
 
 import com.hydra.pica.plataforma_pica.TestcontainersConfiguration;
 import com.hydra.pica.plataforma_pica.common.error.ApiException;
@@ -129,6 +130,22 @@ class VentaRifaServiceIntegracionTest {
             assertThat(errores(e)).extracting(ErrorCampo::campo, ErrorCampo::codigo)
                     .containsExactly(tuple("numeros", ErrorCampo.Codigo.RANGO_INVALIDO));
         });
+    }
+
+    @Test
+    void unaReservaTieneUnTopeDeNumerosYNoSeReservaNada() {
+        List<Integer> once = IntStream.rangeClosed(1, 11).boxed().toList();
+
+        Throwable error = catchThrowable(() -> ventaRifaService.reservar(otro, rifa, once));
+
+        assertThat(error).isInstanceOfSatisfying(ApiException.class, e -> {
+            assertThat(e.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+            assertThat(e.getCodigo()).isEqualTo(CodigoError.RESERVA_SUPERA_EL_MAXIMO);
+            assertThat(e.getPropiedades()).containsEntry("maximo", 10);
+        });
+        assertThat(rifaPublicaService.numerosOcupados(rifa)).isEmpty();
+        // diez, sí: y así, aunque reserve otra vez, uno solo nunca tiene más de diez
+        assertThat(ventaRifaService.reservar(otro, rifa, once.subList(0, 10)).numeros()).hasSize(10);
     }
 
     @Test
