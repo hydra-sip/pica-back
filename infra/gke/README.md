@@ -56,6 +56,7 @@ infra/gke/apagar.sh      # borra PICA y, si el TPI no está corriendo, ofrece ba
 - **Costo:** con 2 nodos spot y el load balancer, unos USD 1,5–2 por día mientras está prendido. Con el cluster bajado, centavos (el bucket del state y las imágenes).
 - **El TPI y PICA a la vez:** comparten el cluster, pero la cuota de 8 IPs públicas da para uno solo. Para mostrar el TPI: `kubectl delete namespace pica` y su `tpi-gcp/levantar.sh`.
 - **Login con Google:** no anda en este ambiente (el cliente es de producción). Si se cargan `GOOGLE_CLIENT_ID` y `GOOGLE_CLIENT_SECRET` en el entorno antes del primer `levantar.sh`, se usan.
+- **Wallet:** la carga con la wallet anda sola (mismo `PasarelaCargas` que producción). Para el retiro hace falta la clave del firmante de Railway: `APP_CRIPTO_RETIROS_CLAVE_FIRMANTE` en el entorno antes del primer `levantar.sh`, o después en el Secret `pica-secretos` y `kubectl -n pica rollout restart deployment/pica-api`.
 - **Los datos de la demo:** `PICA_API=https://<host> PICA_WEB=https://<host> presentacion/preparar-demo-final.sh`, con la clave del admin de `.secretos-gke`.
 
 ## La demo (PICA-519)

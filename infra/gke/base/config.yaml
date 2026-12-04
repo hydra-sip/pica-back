@@ -16,6 +16,10 @@ data:
   APP_ALMACENAMIENTO_TIPO: local
   APP_WEB_URL: http://localhost:8090
   APP_CORS_ALLOWED_ORIGINS: http://localhost:8090
+  # El retiro a la wallet: el mismo PasarelaRetiros de Base Sepolia que producción (pica-contracts,
+  # deployments/base-sepolia.json). La clave del firmante va en pica-secretos (APP_CRIPTO_RETIROS_CLAVE_FIRMANTE);
+  # sin ella el retiro responde 503. Las referencias son al azar: los dos ambientes no se pisan.
+  PASARELA_RETIROS_ADDRESS: "0xF662b727dD001C66c548eF23068d069D6B49b5CF"
   # La demo de la rifa sortea apenas se cierra la venta
   APP_RIFAS_SORTEO_ANTICIPADO: "true"
   JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=75

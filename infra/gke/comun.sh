@@ -8,7 +8,8 @@ paso() { printf '\n\033[1;36m== %s\033[0m\n' "$*"; }
 # Los secretos de PICA en el namespace: claves JWT (las mismas en todas las réplicas, si no un token de una no vale
 # en otra), la clave de la base, la de Artemis, la inicial del admin y el cliente de Google. Sin GOOGLE_CLIENT_ID y
 # GOOGLE_CLIENT_SECRET en el entorno va un relleno: la API arranca y solo no anda el login con Google. Si ya existen no se tocan: la base ya tiene
-# esa clave. Una copia queda en $1 (600, fuera del repo) para entrar como admin y correr preparar-demo-final.sh.
+# esa clave. Con APP_CRIPTO_RETIROS_CLAVE_FIRMANTE en el entorno (la de Railway), anda el retiro a la wallet.
+# Una copia queda en $1 (600, fuera del repo) para entrar como admin y correr preparar-demo-final.sh.
 secretos() {
   local copia=$1
   kubectl get namespace pica >/dev/null 2>&1 || kubectl create namespace pica >/dev/null
@@ -26,7 +27,8 @@ secretos() {
     --from-literal=SPRING_DATASOURCE_PASSWORD="$base" --from-literal=APP_REALTIME_RELAY_CLAVE="$artemis" \
     --from-literal=ADMIN_INITIAL_PASSWORD="$admin" \
     --from-literal=GOOGLE_CLIENT_ID="${GOOGLE_CLIENT_ID:-sin-login-con-google}" \
-    --from-literal=GOOGLE_CLIENT_SECRET="${GOOGLE_CLIENT_SECRET:-sin-login-con-google}" >/dev/null
+    --from-literal=GOOGLE_CLIENT_SECRET="${GOOGLE_CLIENT_SECRET:-sin-login-con-google}" \
+    ${APP_CRIPTO_RETIROS_CLAVE_FIRMANTE:+--from-literal=APP_CRIPTO_RETIROS_CLAVE_FIRMANTE="$APP_CRIPTO_RETIROS_CLAVE_FIRMANTE"} >/dev/null
   ( umask 077; printf 'export PICA_ADMIN_PASSWORD=%q\n' "$admin" > "$copia" )
   echo "   pica-secretos creado; la clave del admin quedó en $copia"
 }
