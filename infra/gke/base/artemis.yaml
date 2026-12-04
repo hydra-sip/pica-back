@@ -37,6 +37,8 @@ spec:
     metadata:
       labels: { app: artemis }
     spec:
+      # sin token de la API de Kubernetes: los brokers no la usan (PICA-521)
+      automountServiceAccountToken: false
       affinity:
         podAntiAffinity:
           preferredDuringSchedulingIgnoredDuringExecution:

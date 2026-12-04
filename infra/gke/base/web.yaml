@@ -23,6 +23,8 @@ spec:
     metadata:
       labels: { app: pica-web }
     spec:
+      # sin token de la API de Kubernetes: la web no la usa (PICA-521)
+      automountServiceAccountToken: false
       containers:
         - name: web
           image: pica-web

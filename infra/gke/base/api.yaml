@@ -3,6 +3,9 @@ apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: pica-api
+# Nadie en PICA habla con la API de Kubernetes: sin token montado, tomar un pod no da una credencial del cluster
+# (PICA-521). Workload Identity no lo necesita: el token de Google sale del metadata server.
+automountServiceAccountToken: false
 ---
 apiVersion: v1
 kind: Service
@@ -30,6 +33,7 @@ spec:
       labels: { app: pica-api }
     spec:
       serviceAccountName: pica-api
+      automountServiceAccountToken: false
       terminationGracePeriodSeconds: 40
       topologySpreadConstraints:
         - maxSkew: 1
