@@ -131,6 +131,16 @@ class AvisosHU808IntegracionTest {
         assertThat(notificaciones(deOtroPartido)).noneMatch(n -> "CHECKIN_ABIERTO".equals(n.get("tipo")));
     }
 
+    @Test
+    @DisplayName("programado con la ventana ya abierta hace rato, igual avisa a los dos lados (PICA-501)")
+    void checkinYaAbiertoAlProgramarAvisaIgual() {
+        Torneo t = torneoConCheckinAbierto(15);   // la ventana abrió hace 15 minutos y cierra en 5
+        Long local = escenario.jugador(t.semi1, "LOCAL");
+
+        assertThat(avisoCheckinAbierto.notificarAbiertas(Instant.now())).isEqualTo(1);
+        assertThat(notificaciones(local)).anyMatch(n -> "CHECKIN_ABIERTO".equals(n.get("tipo")));
+    }
+
     // --- reclamo de rifa ---------------------------------------------------------------------
 
     @Test
@@ -180,11 +190,16 @@ class AvisosHU808IntegracionTest {
 
     /** El check-in abre 30 minutos antes y dura 20; la primera semifinal se juega en 25: la ventana abrió hace 5. */
     private Torneo torneoConCheckinAbierto() {
+        return torneoConCheckinAbierto(25);
+    }
+
+    /** Check-in 30 minutos antes y de 20 de duración; la primera semifinal, programada para dentro de {@code minutos}. */
+    private Torneo torneoConCheckinAbierto(int minutos) {
         Torneo t = torneo(4);
         torneoService.configurarCheckin(t.organizador, t.id, new CheckinTorneoRequest(30, 20, null));
         transaccion.executeWithoutResult(estado -> escenario.empezadoAyer(t.id));
         programacionService.programar(t.organizador, t.semi1,
-                Instant.now().plus(25, ChronoUnit.MINUTES).truncatedTo(ChronoUnit.SECONDS));
+                Instant.now().plus(minutos, ChronoUnit.MINUTES).truncatedTo(ChronoUnit.SECONDS));
         return t;
     }
 
