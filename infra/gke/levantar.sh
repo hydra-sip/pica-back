@@ -2,7 +2,8 @@
 # PICA en el cluster de GKE del TPI de Distribuidos (PICA-518), sin las apps del TPI. Cobra mientras está prendido
 # (2 nodos spot y el load balancer de Traefik, ~USD 1,5-2/día): bajarlo con ./apagar.sh.
 #
-#   ./levantar.sh
+#   ./levantar.sh          pide confirmar antes de crear el cluster
+#   ./levantar.sh --si     sin preguntar (para correrlo desatendido)
 #
 # 1. El cluster: si no existe, el módulo pilar3/infra de main del repo del TPI (OpenTofu, el state en su bucket).
 # 2. De los servicios base del TPI, solo lo que usa PICA: Traefik, cert-manager, KEDA y Prometheus/Grafana, con
@@ -28,6 +29,8 @@ PROMETHEUS_VERSION=92.13.1
 BUCKET=$P-pica-archivos
 CUENTA=pica-api@$P.iam.gserviceaccount.com
 export KUBECONFIG=$DIR/.kubeconfig-gke
+APROBAR=()
+[[ ${1:-} == --si ]] && APROBAR=(-auto-approve)
 
 for c in gcloud kubectl helm git openssl curl; do command -v $c >/dev/null || { echo "falta $c"; exit 1; }; done
 [ -d "$TPI_REPO/.git" ] || { echo "no está el repo del TPI en $TPI_REPO (TPI_REPO)"; exit 1; }
@@ -40,9 +43,9 @@ git -C "$TPI_REPO" archive origin/main pilar2/k8s/monitoreo pilar3/infra pilar3/
 paso "1. Cluster «blockchain» en $P"
 if [ -z "$(gcloud container clusters list --project $P --filter=name=blockchain --format='value(name)')" ]; then
   [ -x "$TOFU" ] || { echo "falta OpenTofu en $TOFU (TOFU)"; exit 1; }
-  echo "   no existe: lo creo con pilar3/infra del TPI (~10 min). Escribí yes para confirmar"
+  echo "   no existe: lo creo con pilar3/infra del TPI (~10 min)${APROBAR:+}"
   (cd "$TPI/pilar3/infra" && "$TOFU" init -reconfigure -input=false -backend-config="bucket=$P-tfstate" >/dev/null &&
-   TF_VAR_proyecto=$P "$TOFU" apply)
+   TF_VAR_proyecto=$P "$TOFU" apply -input=false "${APROBAR[@]}")
 else
   echo "   ya existe"
 fi
