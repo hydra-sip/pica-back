@@ -13,6 +13,7 @@ resources:
   - api.yaml
   - web.yaml
   - ingress.yaml
+  - red.yaml
 images:
   - name: pica-back
     newName: ghcr.io/hydra-sip/pica-back
