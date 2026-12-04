@@ -9,3 +9,15 @@ spec:
     matchLabels: { app: pica-api }
   podMetricsEndpoints:
     - { port: http, path: /actuator/prometheus, interval: 15s }
+---
+# Y las métricas de Postgres que expone cada instancia de CloudNativePG (PICA-520): rol, réplicas y retraso
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: pica-db
+  namespace: pica
+spec:
+  selector:
+    matchLabels: { cnpg.io/cluster: pica-db }
+  podMetricsEndpoints:
+    - { port: metrics, interval: 15s }

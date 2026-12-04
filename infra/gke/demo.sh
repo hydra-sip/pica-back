@@ -8,15 +8,19 @@
 #   ./demo.sh carga       120 pedidos/s por 4 minutos con k6 (carga/escalado.js): KEDA lleva la API de 2 a 6
 #   ./demo.sh matar       borra una réplica de la API: Kubernetes crea otra y el sondeo no ve errores
 #   ./demo.sh rolling     un deploy en vivo (rollout restart): reemplaza las réplicas de a una, sin cortes
+#   ./demo.sh base        borra el primario de Postgres: CloudNativePG promueve la réplica (PICA-520)
+#   ./demo.sh broker      borra un broker de Artemis: el relay de la API se reconecta al otro (PICA-520)
 #
-# PICA_HOST cambia el host (por defecto, el de gke/ambiente.env).
+# PICA_HOST cambia el host (por defecto, el de gke/ambiente.env). Para kind: PICA_URL=http://localhost:8090
+# KUBECONFIG_PICA=.kubeconfig-kind.
 source "$(dirname "$0")/comun.sh"
 
 export KUBECONFIG=${KUBECONFIG_PICA:-$DIR/.kubeconfig-gke}
 HOST=${PICA_HOST:-$(sed -n 's/^HOST=//p' "$DIR/gke/ambiente.env" 2>/dev/null)}
-CATALOGO="https://$HOST/api/v1/torneos/resumen?page=0&size=12"
+URL=${PICA_URL:-https://$HOST}
+CATALOGO="$URL/api/v1/torneos/resumen?page=0&size=12"
 
-necesita_host() { [ -n "$HOST" ] || { echo "No sé el host: falta gke/ambiente.env (levantar.sh) o PICA_HOST"; exit 1; }; }
+necesita_host() { [ -n "${PICA_URL:-$HOST}" ] || { echo "No sé el host: falta gke/ambiente.env (levantar.sh) o PICA_HOST"; exit 1; }; }
 
 case ${1:-} in
   grafana)
@@ -44,7 +48,7 @@ case ${1:-} in
     ;;
   carga)
     necesita_host
-    docker run --rm -u "$(id -u)" -v "$DIR/../../carga:/carga:ro" -e PICA_API="https://$HOST/api/v1" \
+    docker run --rm -u "$(id -u)" -v "$DIR/../../carga:/carga:ro" -e PICA_API="$URL/api/v1" \
       -e PICO="${PICO:-120}" -e SOSTENER="${SOSTENER:-4m}" grafana/k6:1.8.1 run /carga/escalado.js
     ;;
   matar)
@@ -57,8 +61,24 @@ case ${1:-} in
     kubectl -n pica rollout restart deployment/pica-api
     kubectl -n pica rollout status deployment/pica-api
     ;;
+  base)
+    primario=$(kubectl -n pica get cluster pica-db -o jsonpath='{.status.currentPrimary}')
+    echo "$(date +%T) borro el primario, $primario"
+    kubectl -n pica delete pod "$primario" --wait=false
+    until nuevo=$(kubectl -n pica get cluster pica-db -o jsonpath='{.status.currentPrimary}') && [ "$nuevo" != "$primario" ] &&
+      [ "$(kubectl -n pica get cluster pica-db -o jsonpath='{.status.phase}')" != "Failing over" ]; do sleep 1; done
+    echo "$(date +%T) el primario ahora es $nuevo"
+    kubectl -n pica wait cluster/pica-db --for=condition=Ready --timeout=5m >/dev/null
+    echo "$(date +%T) $primario volvió como réplica:"
+    kubectl -n pica get pods -l cnpg.io/cluster=pica-db -L cnpg.io/instanceRole
+    ;;
+  broker)
+    echo "$(date +%T) borro artemis-0"
+    kubectl -n pica delete pod artemis-0 --wait=false
+    kubectl -n pica get pods -l app=artemis -w
+    ;;
   *)
-    sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
     exit 1
     ;;
 esac
