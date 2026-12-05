@@ -2967,8 +2967,9 @@ paths:
         o EN_CURSO y el partido PROGRAMADO, aunque todavía falte el rival (si no, 409 `PARTIDO_NO_PROGRAMABLE`: con un
         check-in hecho la fecha queda fija). Se puede reprogramar, pero no sacarle la fecha. 400 `VALIDACION` en
         `fechaProgramada`: `REQUERIDO` si no viene y `RANGO_INVALIDO` si es pasada, anterior a `fechaInicio` o
-        posterior a `fechaFin` del torneo (con `app.torneos.sin-validar-fechas`, solo para el ambiente de prueba,
-        cualquier fecha). Queda en la auditoría (MODIFICACION, entidad PARTIDO) y en el historial del partido como
+        posterior a `fechaFin` del torneo, o si con esa fecha la ventana de check-in ya habría cerrado (nadie podría
+        presentarse y el partido se resolvería por ausencia) (con `app.torneos.sin-validar-fechas`, solo para el
+        ambiente de prueba, cualquier fecha). Queda en la auditoría (MODIFICACION, entidad PARTIDO) y en el historial del partido como
         PROGRAMADO.
       requestBody:
         required: true
