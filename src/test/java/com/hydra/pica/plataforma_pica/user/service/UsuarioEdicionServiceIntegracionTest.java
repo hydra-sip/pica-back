@@ -35,6 +35,8 @@ import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
@@ -97,10 +99,13 @@ class UsuarioEdicionServiceIntegracionTest {
 
     // --- permisos del usuario que se toca -----------------------------------------
 
-    @Test
+    // bloqueado o sin verificar también: si no, se lo bloqueaba por un minuto, se le reseteaba la clave y al vencer
+    // el bloqueo se entraba como él
+    @ParameterizedTest
+    @EnumSource(value = EstadoUsuario.class, names = {"ACTIVO", "BLOQUEADO", "PENDIENTE_VERIFICACION"})
     @DisplayName("un Administrador no le resetea la clave ni le cambia el mail a un Super Usuario: 403 SIN_PERMISO")
-    void administradorNoTomaUnSuperUsuario() {
-        Usuario superUsuario = usuario("edicion.super", persona("Sara", "Super", "70000001"), EstadoUsuario.ACTIVO);
+    void administradorNoTomaUnSuperUsuario(EstadoUsuario estado) {
+        Usuario superUsuario = usuario("edicion.super", persona("Sara", "Super", "70000001"), estado);
         UsuarioRol asignacion = new UsuarioRol(superUsuario, rolRepository.findByNombre("SUPER_USUARIO").orElseThrow());
         asignacion.setAsignadoEn(Instant.now());
         asignacion.setAsignadoPor("test");
