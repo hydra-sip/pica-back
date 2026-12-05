@@ -249,14 +249,15 @@ class AusenciaAutomaticaIntegracionTest {
 
     @Test
     void salteaLosDosPresentesElResultadoCargadoSinFechaSinRivalYDentroDeLaTolerancia() {
-        vencerLaVentana(partido, "LOCAL", "VISITANTE"); // EN_JUEGO: estuvieron los dos
+        abrirLaVentana(partido, "LOCAL", "VISITANTE"); // EN_JUEGO: estuvieron los dos
         Long conResultado = escenario.partido(torneo, 1, 2);
         programacionService.programar(organizador, conResultado, Instant.now().plus(5, ChronoUnit.MINUTES));
         resultadoService.cargar(escenario.jugador(conResultado, "LOCAL"), conResultado,
                 new ResultadoRequest(1, 0, null, null));
         Long sinRival = escenario.partido(torneo, 2, 1);
+        // se programan con la ventana abierta (con ella cerrada ya no se puede, PICA-537) y después vence
         programacionService.programar(organizador, sinRival, Instant.now().plus(5, ChronoUnit.MINUTES));
-        entityManager.flush();
+        cerrarLaVentana();
 
         assertThat(ausenciaAutomatica.declararVencidas()).isZero();
 

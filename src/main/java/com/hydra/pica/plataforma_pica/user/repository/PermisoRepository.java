@@ -41,4 +41,20 @@ public interface PermisoRepository extends JpaRepository<Permiso, Long> {
               and rol.estado = com.hydra.pica.plataforma_pica.user.domain.EstadoGeneral.ACTIVO
             """)
     Set<String> findCodigosByUsuarioId(@Param("usuarioId") Long usuarioId);
+
+    /**
+     * Los permisos que el usuario tiene asignados, esté como esté su cuenta: los que recupera cuando lo desbloquean o
+     * verifica el mail. Es lo que hay que tener para tocarle la cuenta (PICA-507); con {@link #findCodigosByUsuarioId}
+     * un usuario bloqueado no tenía ninguno y cualquiera con USUARIO_EDITAR le cambiaba la clave.
+     */
+    @Query("""
+            select distinct permiso.codigo
+            from UsuarioRol usuarioRol
+              join usuarioRol.usuario usuario
+              join usuarioRol.rol rol
+              join rol.permisos permiso
+            where usuario.id = :usuarioId
+              and rol.estado = com.hydra.pica.plataforma_pica.user.domain.EstadoGeneral.ACTIVO
+            """)
+    Set<String> findCodigosAsignadosByUsuarioId(@Param("usuarioId") Long usuarioId);
 }

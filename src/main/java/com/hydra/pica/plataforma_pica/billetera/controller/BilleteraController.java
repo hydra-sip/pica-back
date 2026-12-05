@@ -1,5 +1,6 @@
 package com.hydra.pica.plataforma_pica.billetera.controller;
 
+import java.util.List;
 import java.util.UUID;
 
 import com.hydra.pica.plataforma_pica.billetera.domain.Movimiento;
@@ -15,6 +16,9 @@ import com.hydra.pica.plataforma_pica.billetera.service.CargaCriptoService;
 import com.hydra.pica.plataforma_pica.billetera.service.CargaService;
 import com.hydra.pica.plataforma_pica.billetera.service.RetiroService;
 import com.hydra.pica.plataforma_pica.common.config.CriptoConfig.CriptoProperties;
+import com.hydra.pica.plataforma_pica.common.error.ApiException;
+import com.hydra.pica.plataforma_pica.common.error.CodigoError;
+import com.hydra.pica.plataforma_pica.common.error.ErrorCampo;
 import com.hydra.pica.plataforma_pica.common.security.UsuarioActual;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -27,6 +31,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
@@ -58,11 +63,18 @@ public class BilleteraController {
         return billeteraService.listarMovimientos(usuarioId, pageable);
     }
 
+    /**
+     * Con {@code Idempotency-Key}, un reintento con la misma clave devuelve la misma carga sin acreditar de nuevo
+     * (PICA-544). La clave va con el usuario, así no choca con la de otro. Sin la clave, cada pedido es una carga.
+     */
     @PostMapping("/cargas")
     @ResponseStatus(HttpStatus.CREATED)
     public MovimientoBilleteraResponse cargarSaldo(@Valid @RequestBody CargaRequest request,
+            @RequestHeader(name = "Idempotency-Key", required = false) String claveIdempotencia,
             @UsuarioActual Long usuarioId) {
-        String referencia = "sim-carga-" + UUID.randomUUID();
+        String referencia = claveIdempotencia == null
+                ? "sim-carga-" + UUID.randomUUID()
+                : "sim-carga-u" + usuarioId + "-" + validarClave(claveIdempotencia);
         Movimiento movimiento = cargaService.acreditar(
                 usuarioId,
                 request.monto(),
@@ -99,5 +111,14 @@ public class BilleteraController {
         Movimiento movimiento = retiroService.solicitar(usuarioId, request.cuentaId(), request.monto());
         return MovimientoBilleteraResponse.de(movimiento, null, cripto.exploradorUrl());
     }
-}
 
+    private static String validarClave(String clave) {
+        if (clave.isBlank() || clave.length() > 64) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, CodigoError.VALIDACION, "Hay campos inválidos")
+                    .con("errores", List.of(new ErrorCampo("Idempotency-Key",
+                            clave.isBlank() ? ErrorCampo.Codigo.REQUERIDO : ErrorCampo.Codigo.LONGITUD,
+                            "La clave va de 1 a 64 caracteres")));
+        }
+        return clave;
+    }
+}

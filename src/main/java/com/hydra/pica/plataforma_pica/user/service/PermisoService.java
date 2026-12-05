@@ -34,6 +34,12 @@ public class PermisoService {
         return permisoRepository.findCodigosByUsuarioId(usuarioId);
     }
 
+    /** Los asignados aunque la cuenta esté bloqueada o sin verificar (ver {@link PermisoRepository#findCodigosAsignadosByUsuarioId}). */
+    @Transactional(readOnly = true)
+    public Set<String> permisosAsignadosDe(Long usuarioId) {
+        return permisoRepository.findCodigosAsignadosByUsuarioId(usuarioId);
+    }
+
     /**
      * Catálogo agrupado por módulo para los checkboxes de la pantalla de roles (PICA-126). Módulos y
      * permisos salen en el orden del seed, así la pantalla no tiene que ordenar nada.

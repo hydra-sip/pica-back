@@ -28,6 +28,8 @@ import com.hydra.pica.plataforma_pica.rifa.repository.RifaRepository;
 import com.hydra.pica.plataforma_pica.rifa.service.RifaService;
 import com.hydra.pica.plataforma_pica.rifa.service.TicketService;
 import com.hydra.pica.plataforma_pica.rifa.service.VentaRifaService;
+import com.hydra.pica.plataforma_pica.torneo.dto.SolicitudCancelacion;
+import com.hydra.pica.plataforma_pica.torneo.service.CancelacionTorneoService;
 import com.hydra.pica.plataforma_pica.torneo.service.PozoTorneoService;
 import com.hydra.pica.plataforma_pica.user.domain.EstadoGeneral;
 import com.hydra.pica.plataforma_pica.user.domain.EstadoUsuario;
@@ -79,6 +81,7 @@ class LiquidacionRifaIntegracionTest {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private EntityManager entityManager;
     @Autowired private ControlDeBalance controlDeBalance;
+    @Autowired private CancelacionTorneoService cancelacionTorneoService;
 
     /** Los usuarios del escenario: el control de balance mira sus billeteras. */
     private final List<Long> creados = new ArrayList<>();
@@ -188,6 +191,48 @@ class LiquidacionRifaIntegracionTest {
                 SELECT tipo, torneo_id, rifa_id FROM movimiento WHERE referencia_externa LIKE ?
                 """, "liq-r" + rifa + "-aporte-%"))
                 .containsEntry("tipo", "PREMIO").containsEntry("torneo_id", torneo).containsEntry("rifa_id", rifa);
+    }
+
+    // PICA-545: el torneo se cancela con el aporte de la rifa esperando su liquidación, que ya no va a pasar. Vuelve a
+    // los compradores en proporción a lo que pagó cada uno por números: Ana 1000 y Beto 500 de 1500, 200 y 100 de 300
+    @Test
+    void siElTorneoSeCancelaConElAporteEsperandoVuelveALosCompradores() {
+        long torneo = torneoConDosJugadores();
+        conTorneo(torneo);
+        sortear(3, 1);
+        liquidacionRifaService.liquidarRifa(rifa);
+        entityManager.flush();
+        entityManager.clear();
+
+        cancelacionTorneoService.cancelar(organizador, torneo, new SolicitudCancelacion("Lluvia", List.of()));
+
+        assertBilletera(beto, "10270.00", "0.00");   // 9450 + 720 de premio + 100 del aporte
+        assertBilletera(ana, "9580.00", "0.00");     // 8900 + 480 de premio + 200 del aporte
+        assertThat(jdbc.queryForObject("SELECT estado FROM custodia WHERE rifa_id = ?", String.class, rifa))
+                .isEqualTo("LIBERADA");
+        assertThat(jdbc.queryForList("""
+                SELECT monto FROM movimiento WHERE tipo = 'REINTEGRO' AND referencia_externa LIKE ? ORDER BY monto
+                """, BigDecimal.class, "reint-r" + rifa + "-b%-aporte"))
+                .usingElementComparator(BigDecimal::compareTo)
+                .containsExactly(new BigDecimal("100.00"), new BigDecimal("200.00"));
+    }
+
+    @Test
+    void conElTorneoYaCanceladoElAporteVuelveALosCompradoresAlLiquidarLaRifa() {
+        long torneo = torneoConDosJugadores();
+        conTorneo(torneo);
+        cancelacionTorneoService.cancelar(organizador, torneo, new SolicitudCancelacion("Lluvia", List.of()));
+        entityManager.flush();
+        entityManager.clear();
+        sortear(3, 1);
+
+        LiquidacionRifa liquidacion = liquidacionRifaService.liquidarRifa(rifa);
+
+        assertThat(liquidacion.aportePendiente()).isFalse();
+        assertBilletera(beto, "10270.00", "0.00");
+        assertBilletera(ana, "9580.00", "0.00");
+        assertThat(jdbc.queryForObject("SELECT estado FROM custodia WHERE rifa_id = ?", String.class, rifa))
+                .isEqualTo("LIBERADA");
     }
 
     @Test

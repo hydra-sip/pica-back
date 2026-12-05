@@ -71,7 +71,7 @@ Una vez levantada la aplicación en `http://localhost:8080`:
 curl -i http://localhost:8080/actuator/health
 ```
 
-Responde 200 con `"status": "UP"` si la app y la base andan, y 503 con `DOWN` si la base no responde. Es el mismo chequeo que usan el `HEALTHCHECK` de la imagen y el deploy a staging.
+Responde 200 con `"status": "UP"` si la app y la base andan, y 503 con `DOWN` si la base no responde. Es el mismo chequeo que usa el `HEALTHCHECK` de la imagen.
 
 ### Tests
 
@@ -86,14 +86,9 @@ Crea un rol, una persona y dos usuarios marcados con el id de la corrida (`humo-
 ```bash
 # Local: la app en localhost:8080 y el Postgres de docker-compose.yml. Pide la clave del admin.
 scripts/prueba-de-humo.sh
-
-# Staging: la limpieza va por SSH y la clave del admin se lee del .env de la instancia
-PICA_URL=https://pica-hydra.duckdns.org \
-PICA_SSH="-i $HOME/.ssh/pica-staging.pem ubuntu@pica-hydra.duckdns.org" \
-scripts/prueba-de-humo.sh
 ```
 
-Necesita `curl`, `jq` y `openssl`. En el CI corre sola contra staging después de cada deploy (job `contrato`).
+Necesita `curl`, `jq` y `openssl`. Corre contra una API local, porque la limpieza borra por SQL en el Postgres de `docker-compose.yml`.
 
 ### Verificación Externa de Tokens JWT (Verificador Público)
 
@@ -200,7 +195,7 @@ Las principales directivas de configuración y su justificación técnica:
 - **`spring.jpa.open-in-view: false`**: Desactiva el patrón anti-práctica *Open Session in View* (OSIV). Evita que la sesión de Hibernate permanezca abierta durante la renderización de la respuesta HTTP, previniendo queries N+1 invisibles y agotamiento del pool de conexiones.
 - **`hibernate.jdbc.time_zone: UTC`**: Fuerza a Hibernate y al driver JDBC a almacenar y recuperar fechas en formato UTC, evitando desfasajes de zona horaria entre entornos de desarrollo, servidores y la base de datos Supabase.
 - **`management.endpoints.web.exposure.include: health,info`**: Principio de menor privilegio para observabilidad. Solo expone las rutas necesarias para chequeos de salud y metadatos básicos, ocultando métricas sensibles o endpoints administrativos.
-- **Variables de entorno con valores por defecto (`${VAR:default}`)**: Permite que el proyecto funcione de inmediato en local (`localhost:5432/tournament_db`) sin configurar nada, mientras que en staging/producción (Supabase) las credenciales se sobreescriben fácilmente mediante variables de entorno del sistema (`SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`).
+- **Variables de entorno con valores por defecto (`${VAR:default}`)**: Permite que el proyecto funcione de inmediato en local (`localhost:5432/tournament_db`) sin configurar nada, mientras que en producción (Supabase) las credenciales se sobreescriben fácilmente mediante variables de entorno del sistema (`SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`).
 - **`spring.docker.compose.lifecycle-management: start-only`**: Le indica a Spring Boot que levante el contenedor si no está corriendo al iniciar el proyecto, pero que **no lo destruya ni apague** al detener la aplicación, optimizando los tiempos de reinicio durante el desarrollo.
 
 ---

@@ -89,6 +89,8 @@ public class VentaRifaService {
         exigirTope(numeros);
         List<Integer> elegidos = validarNumeros(rifa, numeros);
 
+        // los pedidos del mismo usuario van de a uno: cada uno reemplaza la reserva del anterior en vez de sumarse
+        usuarioRepository.bloquear(usuarioId);
         numeroRepository.liberarDelUsuario(rifaId, usuarioId);
         numeroRepository.liberarVencidas(rifaId, elegidos, ahora.minus(rifaProperties.duracionReserva()));
         List<Integer> ocupados = numeroRepository.findByIdRifaIdAndIdNumeroIn(rifaId, elegidos).stream()
@@ -153,7 +155,7 @@ public class VentaRifaService {
         // HU-603: si el saldo no alcanza para los números y los gastos, falla antes de cobrar, con el faltante del total
         cobroService.exigirSaldo(compradorId, monto.add(gastos));
         Movimiento pago = cobroService.cobrar(new SolicitudCobro(compradorId, TipoMovimiento.COMPRA_NUMERO,
-                monto, torneoId, null, claveIdempotencia,
+                monto, torneoId, null, claveDeCobro(compradorId, claveIdempotencia),
                 "Compra de " + elegidos.size() + " números de la rifa " + rifa.getTitulo(), rifaId));
         // los gastos administrativos van aparte, en otro movimiento, igual que en la inscripción: los números son del
         // pozo de la rifa y esto de la plataforma (PICA-283)
@@ -246,6 +248,15 @@ public class VentaRifaService {
                     .con("errores", errores);
         }
         return numeros.stream().sorted().toList();
+    }
+
+    /**
+     * La clave la elige el cliente: con prefijo y usuario propios no puede coincidir con las que arma el back
+     * ({@code inscripcion-<id>}, {@code gastos-compra-<id>}, ...) ni con la de otro comprador. Sin esto, comprar con
+     * {@code Idempotency-Key: inscripcion-42} dejaba impagable la inscripción 42 de otro.
+     */
+    static String claveDeCobro(Long compradorId, String claveIdempotencia) {
+        return "compra-u" + compradorId + "-" + claveIdempotencia;
     }
 
     private static void validarClave(String clave) {

@@ -27,6 +27,7 @@ import com.hydra.pica.plataforma_pica.common.error.CodigoError;
 import com.hydra.pica.plataforma_pica.common.error.ConflictoException;
 import com.hydra.pica.plataforma_pica.common.error.NoEncontradoException;
 import com.hydra.pica.plataforma_pica.common.security.CurrentUserProvider;
+import com.hydra.pica.plataforma_pica.rifa.domain.EstadoNumero;
 import com.hydra.pica.plataforma_pica.rifa.domain.EstadoRifa;
 import com.hydra.pica.plataforma_pica.rifa.domain.RepartoRifa;
 import com.hydra.pica.plataforma_pica.rifa.dto.FaltantePublicacion;
@@ -35,9 +36,12 @@ import com.hydra.pica.plataforma_pica.rifa.dto.PremioRifaRequest;
 import com.hydra.pica.plataforma_pica.rifa.dto.RifaDetalle;
 import com.hydra.pica.plataforma_pica.rifa.dto.RifaRequest;
 import com.hydra.pica.plataforma_pica.rifa.dto.RifaResumen;
+import com.hydra.pica.plataforma_pica.rifa.dto.VentaRifa;
 import com.hydra.pica.plataforma_pica.rifa.service.CierreVentaService;
 import com.hydra.pica.plataforma_pica.rifa.service.RifaService;
 import com.hydra.pica.plataforma_pica.rifa.service.SorteoRifaService;
+import com.hydra.pica.plataforma_pica.rifa.service.VentasRifaService;
+import com.hydra.pica.plataforma_pica.rifa.service.VentasRifaService.VentasDeLaRifa;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -73,6 +77,9 @@ class RifaControllerTest {
 
     @MockitoBean
     private SorteoRifaService sorteoRifaService;
+    @MockitoBean
+    private VentasRifaService ventasRifaService;
+
 
     @MockitoBean
     private CurrentUserProvider currentUserProvider;
@@ -328,6 +335,35 @@ class RifaControllerTest {
                 .andExpect(jsonPath("$.content[0].id").value(7))
                 .andExpect(jsonPath("$.content[0].titulo").value("Rifa del club"))
                 .andExpect(jsonPath("$.page.totalElements").value(1));
+    }
+
+    @Test
+    @WithMockUser(authorities = "RIFA_GESTIONAR")
+    @DisplayName("GET /api/v1/rifas/{id}/ventas baja las ventas de la rifa del usuario de la sesión como adjunto")
+    void ventas() throws Exception {
+        when(currentUserProvider.getCurrentUserId()).thenReturn(Optional.of(ORGANIZADOR));
+        when(ventasRifaService.deLaRifa(ORGANIZADOR, 7L)).thenReturn(new VentasDeLaRifa("Rifa del club", List.of(
+                new VentaRifa(7L, "Rifa del club", "Org Test", "org", 12, "R7-ABC", "Juan Pérez", "juanp",
+                        "DNI 30123456", CREADA, new BigDecimal("500.00"), "ARS", EstadoNumero.VENDIDO))));
+
+        mockMvc.perform(get("/api/v1/rifas/7/ventas").param("formato", "csv"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Type", "text/csv;charset=UTF-8"))
+                .andExpect(header().string("Content-Disposition", "attachment; filename=\"ventas-rifa-7.csv\""));
+        mockMvc.perform(get("/api/v1/rifas/7/ventas").param("formato", "pdf"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Type", "application/pdf"));
+    }
+
+    @Test
+    @WithMockUser(authorities = "RIFA_GESTIONAR")
+    @DisplayName("GET /api/v1/rifas/{id}/ventas con un formato que no es csv ni pdf responde 400")
+    void ventasFormatoInvalido() throws Exception {
+        when(currentUserProvider.getCurrentUserId()).thenReturn(Optional.of(ORGANIZADOR));
+
+        mockMvc.perform(get("/api/v1/rifas/7/ventas").param("formato", "xlsx"))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(ventasRifaService);
     }
 
     private static RifaDetalle detalle() {

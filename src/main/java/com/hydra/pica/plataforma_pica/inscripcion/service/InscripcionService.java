@@ -455,8 +455,12 @@ public class InscripcionService {
         comun.validarOrganizadorNoBloqueado(torneo);
         if (inscripcion.esDeEquipo()) {
             validarNomina(inscripcion, torneo);
-        } else if (inscripcionRepository.existsByTorneoIdAndUsuarioIdAndEstadoIn(torneoId, usuarioId, ACTIVAS)) {
-            throw duplicadaPorActiva(torneoId, usuarioId);
+        } else {
+            // lo pudieron designar árbitro con el borrador ya creado: la designación solo mira las activas (PICA-539)
+            comun.validarQueNoOrganiza(torneo, usuarioId);
+            if (inscripcionRepository.existsByTorneoIdAndUsuarioIdAndEstadoIn(torneoId, usuarioId, ACTIVAS)) {
+                throw duplicadaPorActiva(torneoId, usuarioId);
+            }
         }
         comun.validarCupo(torneo);
         inscripcion.setEstado(gratis ? EstadoInscripcion.CONFIRMADA : EstadoInscripcion.PENDIENTE_PAGO);
@@ -487,7 +491,11 @@ public class InscripcionService {
 
     // El tamaño de la nómina se valida acá y no en el borrador, que puede estar incompleto. El capitán cuenta
     // dentro de la nómina, y cada jugador tiene que seguir activo, sin bloqueo y sin otra inscripción activa.
-    private void validarNomina(Inscripcion inscripcion, Torneo torneo) {
+    /**
+     * La nómina cumple el torneo: tamaño, capitán, todos aceptaron, ninguno bloqueado ni dado de baja y ninguno en otra
+     * inscripción. Al confirmar y otra vez al pagar, porque en el medio pueden cambiar el torneo o los jugadores.
+     */
+    void validarNomina(Inscripcion inscripcion, Torneo torneo) {
         List<Usuario> jugadores = nominaRepository.jugadoresDe(inscripcion.getId());
         if (jugadores.size() < torneo.getTamanioEquipo() || jugadores.size() > torneo.getNominaMaxima()) {
             throw new ConflictoException(CodigoError.NOMINA_INVALIDA, "La nómina tiene " + jugadores.size()

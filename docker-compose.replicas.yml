@@ -4,7 +4,7 @@
 #   docker compose -f docker-compose.replicas.yml up --build -d
 #   ./scripts/probar-replicas.sh
 #
-# Las réplicas corren sin el perfil dev, como en staging: sin JWT_PRIVATE_KEY y JWT_PUBLIC_KEY en
+# Las réplicas corren sin el perfil dev, como en producción: sin JWT_PRIVATE_KEY y JWT_PUBLIC_KEY en
 # .env.replicas no arrancan, en lugar de firmar cada una con su propia clave efímera.
 x-api: &api
   build:

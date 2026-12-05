@@ -20,8 +20,8 @@ URL=${PICA_URL:-http://localhost:8080}/api/v1
 CONTENEDOR=${PICA_DB_CONTAINER:-tournament_postgres}
 BASE=${PICA_DB_NAME:-tournament_db}
 CLAVE=PicaDev2026
-SEGUNDA=60
-[[ ${1:-} == --cerrada ]] && SEGUNDA=5
+CERRADA=false
+[[ ${1:-} == --cerrada ]] && CERRADA=true
 
 sql() { docker exec -i "$CONTENEDOR" psql -U postgres -d "$BASE" -tAc "$1"; }
 
@@ -96,4 +96,10 @@ programar() { # posicion, minutos desde ahora
 }
 
 programar 1 20
-programar 2 "$SEGUNDA"
+programar 2 60
+if $CERRADA; then
+    # la API ya no programa con la ventana cerrada (PICA-537): se programa abierta y se corre la fecha en la base
+    sql "UPDATE partido SET fecha_programada = now() + interval '5 minutes'
+         WHERE torneo_id = $TORNEO AND ronda = 1 AND posicion = 2 AND estado = 'PROGRAMADO'" >/dev/null
+    echo "  semifinal 2: movida a dentro de 5 minutos (la ventana cerró hace 5)"
+fi

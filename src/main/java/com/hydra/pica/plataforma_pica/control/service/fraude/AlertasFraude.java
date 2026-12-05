@@ -1,5 +1,6 @@
 package com.hydra.pica.plataforma_pica.control.service.fraude;
 
+import java.time.Instant;
 import java.util.Map;
 
 import com.hydra.pica.plataforma_pica.control.domain.AlertaFraude;
@@ -22,6 +23,15 @@ class AlertasFraude {
     boolean pendiente(ReglaFraude regla, Long usuarioId) {
         return alertaFraudeRepository.existsByReglaAndUsuarioIdAndEstado(regla, usuarioId,
                 EstadoAlertaFraude.PENDIENTE);
+    }
+
+    /**
+     * Desde cuándo cuenta una regla acumulativa: la última vez que soporte revisó una alerta suya para el usuario. Lo
+     * anterior ya se miró; si se volviera a contar, cada pasada abría otra alerta igual (PICA-549). Sin revisiones,
+     * desde siempre.
+     */
+    Instant desdeLaUltimaRevision(ReglaFraude regla, Long usuarioId) {
+        return alertaFraudeRepository.ultimaRevision(regla, usuarioId).orElse(Instant.EPOCH);
     }
 
     /** Una alerta PENDIENTE sin guardar, para que la regla le sume el torneo o la rifa antes de {@link #guardar}. */

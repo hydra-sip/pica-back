@@ -25,9 +25,6 @@ public interface JuegaRepository extends JpaRepository<Juega, JuegaId> {
     /** Si algún partido de esa fase ya tiene lados: con ELIMINACION, si la llave de un torneo con grupos ya se armó. */
     boolean existsByPartidoTorneoIdAndPartidoFase(Long torneoId, FasePartido fase);
 
-    /** Si ya se cargó algún resultado en el torneo (un BYE no tiene puntaje). */
-    boolean existsByPartidoTorneoIdAndPuntajeIsNotNull(Long torneoId);
-
     @Modifying(flushAutomatically = true)
     @Query("delete from Juega j where j.partido.id in (select p.id from Partido p where p.torneo.id = :torneoId)")
     void borrarDelTorneo(@Param("torneoId") Long torneoId);

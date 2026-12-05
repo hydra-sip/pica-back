@@ -124,6 +124,8 @@ class UsuarioEdicionServiceTest {
         assertThat(detalle.emailVerificado()).isFalse();
         assertThat(detalle.estado()).isEqualTo(EstadoUsuario.PENDIENTE_VERIFICACION);
         verify(eventos).publishEvent(new EmailDeUsuarioCambiado(ID, "nuevo@example.com"));
+        // PICA-546: con el mail sin verificar, los access tokens que ya tenía dejan de valer
+        verify(eventos).publishEvent(new SesionesDeUsuarioInvalidadas(ID));
         verifyNoMoreInteractions(eventos);
     }
 
@@ -140,6 +142,7 @@ class UsuarioEdicionServiceTest {
         assertThat(usuario.getEstado()).isEqualTo(EstadoUsuario.BLOQUEADO);
         assertThat(usuario.isEmailVerificado()).isFalse();
         verify(eventos).publishEvent(new EmailDeUsuarioCambiado(ID, "nuevo@example.com"));
+        verify(eventos).publishEvent(new SesionesDeUsuarioInvalidadas(ID));
         verifyNoMoreInteractions(eventos);
     }
 
@@ -447,7 +450,7 @@ class UsuarioEdicionServiceTest {
     void sinSusPermisosNoSeLoToca() {
         Usuario superUsuario = usuario(ID, "sara", "sara@example.com", persona(PERSONA_ID));
         when(usuarioRepository.findById(ID)).thenReturn(Optional.of(superUsuario));
-        when(permisoService.permisosDe(ID)).thenReturn(Set.of("USUARIO_EDITAR", "ROL_EDITAR", "ROL_CREAR"));
+        when(permisoService.permisosAsignadosDe(ID)).thenReturn(Set.of("USUARIO_EDITAR", "ROL_EDITAR", "ROL_CREAR"));
         when(currentUserProvider.getPermisos()).thenReturn(Set.of("USUARIO_EDITAR", "ROL_ASIGNAR"));
 
         assertThatThrownBy(() -> servicio.resetearPassword(ID, "Temporal1"))
@@ -469,7 +472,7 @@ class UsuarioEdicionServiceTest {
     void conSusPermisosSeResetea() {
         Usuario organizador = usuario(ID, "paula", "paula@example.com", persona(PERSONA_ID));
         when(usuarioRepository.findById(ID)).thenReturn(Optional.of(organizador));
-        when(permisoService.permisosDe(ID)).thenReturn(Set.of("TORNEO_GESTIONAR", "RIFA_GESTIONAR"));
+        when(permisoService.permisosAsignadosDe(ID)).thenReturn(Set.of("TORNEO_GESTIONAR", "RIFA_GESTIONAR"));
         when(currentUserProvider.getPermisos()).thenReturn(Set.of("USUARIO_EDITAR", "TORNEO_GESTIONAR", "RIFA_GESTIONAR"));
         when(passwordEncoder.encode("Temporal1")).thenReturn("$2a$12$nuevo");
 

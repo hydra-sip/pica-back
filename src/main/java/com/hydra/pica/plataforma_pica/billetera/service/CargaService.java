@@ -72,7 +72,7 @@ public class CargaService {
         Optional<Movimiento> existentePrevio = movimientoRepository.findByReferenciaExterna(referencia);
         if (existentePrevio.isPresent()) {
             log.info("Carga ya procesada previamente para referencia {}: retornando movimiento {}", referencia, existentePrevio.get().getId());
-            return validarYDevolverExistente(existentePrevio.get(), usuarioId);
+            return validarYDevolverExistente(existentePrevio.get(), usuarioId, monto);
         }
 
         // 2. Bloqueo pesimista de la billetera del usuario (SELECT ... FOR UPDATE)
@@ -82,7 +82,7 @@ public class CargaService {
         Optional<Movimiento> existenteConBloqueo = movimientoRepository.findByReferenciaExterna(referencia);
         if (existenteConBloqueo.isPresent()) {
             log.info("Carga procesada por llamada concurrente para referencia {}: retornando movimiento {}", referencia, existenteConBloqueo.get().getId());
-            return validarYDevolverExistente(existenteConBloqueo.get(), usuarioId);
+            return validarYDevolverExistente(existenteConBloqueo.get(), usuarioId, monto);
         }
 
         // 4. Verificación de estado de la billetera
@@ -167,10 +167,12 @@ public class CargaService {
                 EntidadAuditoria.BILLETERA, entidadId, detalle);
     }
 
-    private Movimiento validarYDevolverExistente(Movimiento existente, Long usuarioId) {
+    // la misma referencia con otro monto no es un reintento: el cliente reusó la clave (PICA-544)
+    private Movimiento validarYDevolverExistente(Movimiento existente, Long usuarioId, BigDecimal monto) {
         if (!existente.getBilletera().getUsuario().getId().equals(usuarioId)
                 || existente.getTipo() != TipoMovimiento.CARGA
-                || existente.getEstado() != EstadoMovimiento.CONFIRMADO) {
+                || existente.getEstado() != EstadoMovimiento.CONFIRMADO
+                || existente.getMonto().compareTo(monto.setScale(2, RoundingMode.HALF_UP)) != 0) {
             throw new ConflictoException(CodigoError.CLAVE_IDEMPOTENCIA_USADA,
                     "La referencia ya fue utilizada en otra operación");
         }

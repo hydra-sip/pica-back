@@ -10,9 +10,11 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 
+import com.hydra.pica.plataforma_pica.common.config.PartidoConfig.PartidoProperties;
 import com.hydra.pica.plataforma_pica.common.config.TorneoConfig.TorneoProperties;
 import com.hydra.pica.plataforma_pica.common.error.ApiException;
 import com.hydra.pica.plataforma_pica.common.error.CodigoError;
@@ -143,8 +145,32 @@ class ProgramacionServiceTest {
         assertThat(partido.getFechaProgramada()).isEqualTo(pasada);
     }
 
+    // PICA-537: check-in de 30 minutos que abre 60 antes. A 20 minutos de ahora la ventana ya cerró (con la tolerancia
+    // de 2), y el partido se resolvía por ausencia en la próxima pasada; a 40 minutos todavía está abierta
+    @Test
+    void noSeProgramaSiLaVentanaDeCheckinYaHabriaCerrado() {
+        torneo.setFechaInicio(AHORA.minus(Duration.ofDays(1)));
+        torneo.setCheckinMinAntes(60);
+        torneo.setCheckinDuracionMin(30);
+
+        assertThatThrownBy(() -> programacionService.programar(ORGANIZADOR, 10L, AHORA.plus(Duration.ofMinutes(20))))
+                .isInstanceOfSatisfying(ApiException.class, e -> {
+                    assertThat(e.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+                    assertThat(e.getPropiedades().get("errores")).asInstanceOf(list(ErrorCampo.class))
+                            .extracting(ErrorCampo::campo, ErrorCampo::codigo)
+                            .containsExactly(tuple("fechaProgramada", ErrorCampo.Codigo.RANGO_INVALIDO));
+                });
+        assertThat(partido.getFechaProgramada()).isNull();
+
+        programacionService.programar(ORGANIZADOR, 10L, AHORA.plus(Duration.ofMinutes(40)));
+
+        assertThat(partido.getFechaProgramada()).isEqualTo(AHORA.plus(Duration.ofMinutes(40)));
+    }
+
     private ProgramacionService servicio(boolean sinValidarFechas) {
         return new ProgramacionService(partidos, partidoService, resultadoService,
-                new TorneoProperties(64, sinValidarFechas), torneoRepository, Clock.fixed(AHORA, ZoneOffset.UTC));
+                new TorneoProperties(64, sinValidarFechas), torneoRepository,
+                new VentanasCheckin(new PartidoProperties(Duration.ofMinutes(15), Duration.ofMinutes(2))),
+                Clock.fixed(AHORA, ZoneOffset.UTC));
     }
 }

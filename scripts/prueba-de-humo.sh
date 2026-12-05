@@ -3,18 +3,12 @@
 # una API levantada, compara cada código HTTP con el que espera el contrato y al terminar borra de la
 # base todo lo que creó. La API solo hace bajas lógicas: por eso la limpieza va por SQL.
 #
-#   scripts/prueba-de-humo.sh            # local: localhost:8080 y el Postgres de docker-compose.yml
-#
-#   PICA_URL=https://pica-hydra.duckdns.org \
-#   PICA_SSH="-i $HOME/.ssh/pica-staging.pem ubuntu@pica-hydra.duckdns.org" \
-#   scripts/prueba-de-humo.sh            # staging (el CI lo corre solo después de cada deploy)
+#   scripts/prueba-de-humo.sh            # localhost:8080 y el Postgres de docker-compose.yml
 #
 # Variables:
 #   PICA_URL             default http://localhost:8080
-#   PICA_SSH             argumentos de ssh para llegar a la instancia; la limpieza corre psql en el
-#                        contenedor db de /opt/pica. Sin esto usa el Postgres local.
 #   PICA_ADMIN_USER      default admin
-#   PICA_ADMIN_PASSWORD  si no está: con PICA_SSH se lee del .env de la instancia; si no, se pide
+#   PICA_ADMIN_PASSWORD  si no está, se pide
 #   PICA_DB_CONTAINER    contenedor del Postgres local, default tournament_postgres
 #
 # Necesita bash 4, curl, jq y openssl. Sale con 1 si un paso no da lo que dice el contrato, si
@@ -33,8 +27,8 @@ for comando in curl jq openssl; do
 done
 
 ES_LOCAL='^https?://(localhost|127\.0\.0\.1)(:|/|$)'
-if [[ -z ${PICA_SSH:-} && ! $URL =~ $ES_LOCAL ]]; then
-    echo "Para limpiar en $URL hace falta PICA_SSH (sin eso limpiaría la base local)" >&2
+if [[ ! $URL =~ $ES_LOCAL ]]; then
+    echo "La limpieza borra en el Postgres local: $URL tiene que ser una API local" >&2
     exit 1
 fi
 
@@ -59,39 +53,14 @@ CLAVE_3=$(clave)
 
 # --- Base de datos (solo para la limpieza) -----------------------------------------------------
 
-read -r -d '' PSQL_REMOTO <<'EOF' || true
-cd /opt/pica || exit 1
-if docker info >/dev/null 2>&1; then d=docker; else d="sudo -n docker"; fi
-exec $d compose exec -T db sh -c 'exec psql -X -q -t -A -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
-EOF
-
-read -r -d '' CLAVE_REMOTA <<'EOF' || true
-{ cat /opt/pica/.env 2>/dev/null || sudo -n cat /opt/pica/.env; } \
-    | sed -n 's/^ADMIN_INITIAL_PASSWORD=//p' | sed -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/"
-EOF
-
-# PICA_SSH son varios argumentos a propósito (-i clave usuario@host)
-remoto() {
-    # shellcheck disable=SC2086
-    ssh -o BatchMode=yes $PICA_SSH "$1"
-}
-
 sql() {
-    if [[ -n ${PICA_SSH:-} ]]; then
-        remoto "$PSQL_REMOTO"
-    else
-        docker exec -i "${PICA_DB_CONTAINER:-tournament_postgres}" \
-            psql -X -q -t -A -v ON_ERROR_STOP=1 -U postgres -d tournament_db
-    fi
+    docker exec -i "${PICA_DB_CONTAINER:-tournament_postgres}" \
+        psql -X -q -t -A -v ON_ERROR_STOP=1 -U postgres -d tournament_db
 }
 
-if [[ -z ${PICA_ADMIN_PASSWORD:-} ]]; then
-    if [[ -n ${PICA_SSH:-} ]]; then
-        PICA_ADMIN_PASSWORD=$(remoto "$CLAVE_REMOTA")
-    elif [[ -t 0 ]]; then
-        read -rsp "Clave de $ADMIN_USER: " PICA_ADMIN_PASSWORD
-        echo
-    fi
+if [[ -z ${PICA_ADMIN_PASSWORD:-} && -t 0 ]]; then
+    read -rsp "Clave de $ADMIN_USER: " PICA_ADMIN_PASSWORD
+    echo
 fi
 [[ -n ${PICA_ADMIN_PASSWORD:-} ]] || { echo "Falta la clave del admin (PICA_ADMIN_PASSWORD)" >&2; exit 1; }
 export PICA_ADMIN_PASSWORD    # jq la lee del entorno: como argumento se vería en ps
@@ -265,7 +234,7 @@ pedir 201 POST /api/v1/auth/registro "" "" "$(jq -nc \
       tipoDoc: "DNI", nroDoc: $d, fechaNacimiento: "1990-05-17"}')"
 # Si la base que se va a limpiar no es la de la API, mejor enterarse ahora
 [[ $(sql <<<"SELECT count(*) FROM usuario WHERE username = '$USER_REG';") == 1 ]] \
-    || { echo "    ✗ el usuario del registro no está en la base que se limpia: ¿PICA_SSH apunta a otra?"; exit 1; }
+    || { echo "    ✗ el usuario del registro no está en la base que se limpia: ¿la API usa otra base?"; exit 1; }
 pedir 202 POST /api/v1/auth/reenviar-verificacion "" "" "$(jq -nc --arg u "$USER_REG" '{email: ($u + "@example.com")}')"
 pedir 400:TOKEN_INVALIDO GET /api/v1/auth/verificar "/api/v1/auth/verificar?token=no-existe"
 pedir 400:CODIGO_INVALIDO POST /api/v1/auth/exchange "" "" '{"code":"no-existe"}'

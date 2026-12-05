@@ -74,4 +74,15 @@ public interface UsuarioRolRepository extends JpaRepository<UsuarioRol, UsuarioR
 
         long getCantidad();
     }
+
+    /**
+     * Sube la versión de sesión de todos los que tienen el rol (PICA-546): sus access tokens ya emitidos dejan de valer
+     * y al renovarlos salen con los permisos nuevos. Los refresh siguen andando, así que nadie tiene que volver a entrar.
+     */
+    @Modifying
+    @Query(value = """
+            UPDATE usuario SET version_sesion = version_sesion + 1
+            WHERE id IN (SELECT ur.usuario_id FROM usuario_rol ur WHERE ur.rol_id = :rolId AND ur.eliminado_en IS NULL)
+            """, nativeQuery = true)
+    int cortarAccesosDelRol(@Param("rolId") Long rolId);
 }

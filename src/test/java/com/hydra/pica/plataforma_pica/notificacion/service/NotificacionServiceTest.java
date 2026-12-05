@@ -1,16 +1,21 @@
 package com.hydra.pica.plataforma_pica.notificacion.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -49,12 +54,12 @@ class NotificacionServiceTest {
     @BeforeEach
     void enElMismoHilo() {
         notificacionService = new NotificacionService(notificacionRepository, usuarioRepository, realtimeNotifier,
-                emailService, Runnable::run, transacciones, "http://localhost:5173",
+                emailService, Runnable::run, Runnable::run, transacciones, "http://localhost:5173",
                 Clock.fixed(Instant.parse("2031-03-10T18:00:00Z"), ZoneOffset.UTC));
         Usuario ana = new Usuario();
         ana.setEmail("ana@example.com");
-        when(usuarioRepository.findById(7L)).thenReturn(Optional.of(ana));
-        when(notificacionRepository.save(any(Notificacion.class))).thenAnswer(invocacion -> {
+        lenient().when(usuarioRepository.findById(7L)).thenReturn(Optional.of(ana));
+        lenient().when(notificacionRepository.save(any(Notificacion.class))).thenAnswer(invocacion -> {
             Notificacion guardada = invocacion.getArgument(0);
             ReflectionTestUtils.setField(guardada, "id", 50L);
             return guardada;
@@ -87,5 +92,40 @@ class NotificacionServiceTest {
             assertThat(detalle.id()).isEqualTo(50L);
             assertThat(detalle.datos()).isEmpty();
         });
+    }
+
+    // PICA-542: el correo va en su propio executor; mientras espera, la notificación web ya salió
+    @Test
+    void laWebNoEsperaAlCorreo() {
+        List<Runnable> encolados = new ArrayList<>();
+        NotificacionService conCorreoAparte = new NotificacionService(notificacionRepository, usuarioRepository,
+                realtimeNotifier, emailService, Runnable::run, encolados::add, transacciones, "http://localhost:5173",
+                Clock.fixed(Instant.parse("2031-03-10T18:00:00Z"), ZoneOffset.UTC));
+
+        conCorreoAparte.notificar(7L, TipoNotificacion.CRUCE_INICIADO, "Empezó tu cruce", "A jugar", null, null);
+
+        verify(realtimeNotifier).publicarUsuario(eq(7L), any());
+        verifyNoInteractions(emailService);
+        assertThat(encolados).hasSize(1);
+        encolados.get(0).run();
+        verify(emailService).enviarAviso("ana@example.com", "Empezó tu cruce", "A jugar");
+    }
+
+    @Test
+    void unTituloDeMasDe200CaracteresSeRecortaYNoSePierdeElAviso() {
+        notificacionService.notificar(7L, TipoNotificacion.CRUCE_INICIADO, "x".repeat(250), "A jugar", null, null);
+
+        ArgumentCaptor<Notificacion> guardada = ArgumentCaptor.forClass(Notificacion.class);
+        verify(notificacionRepository).save(guardada.capture());
+        assertThat(guardada.getValue().getTitulo()).hasSize(200).endsWith("…");
+    }
+
+    @Test
+    void siNoSePuedeGuardarNoRompeElHiloDelExecutor() {
+        when(notificacionRepository.save(any(Notificacion.class))).thenThrow(new IllegalStateException("base caída"));
+
+        assertThatCode(() -> notificacionService.notificar(7L, TipoNotificacion.CRUCE_INICIADO, "Empezó tu cruce",
+                "A jugar", null, null)).doesNotThrowAnyException();
+        verifyNoInteractions(realtimeNotifier, emailService);
     }
 }
