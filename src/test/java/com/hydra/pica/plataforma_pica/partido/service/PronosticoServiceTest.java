@@ -11,6 +11,7 @@ import static org.mockito.Mockito.when;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Set;
 import java.util.Optional;
 
 import com.hydra.pica.plataforma_pica.common.error.ApiException;
@@ -314,8 +315,8 @@ class PronosticoServiceTest {
     @DisplayName("Listar partidos para pronósticos incluye si está abierto y el pronóstico del usuario")
     void listarPartidosParaPronosticos() {
         when(partidoRepository.paraPronosticos(1L)).thenReturn(List.of(partido));
-        when(juegaRepository.delPartido(10L)).thenReturn(lados);
-        when(partidoRepository.rondasDelTorneo(1L)).thenReturn(1);
+        when(juegaRepository.deLosPartidos(List.of(10L))).thenReturn(lados);
+        when(partidoRepository.rondasDeLosTorneos(Set.of(1L))).thenReturn(List.<Object[]>of(new Object[] {1L, 1}));
 
         Pronostico miPronostico = new Pronostico(usuario, partido, Eleccion.LOCAL);
         when(pronosticoRepository.delUsuario(55L)).thenReturn(List.of(miPronostico));
