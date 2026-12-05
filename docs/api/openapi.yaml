@@ -1495,6 +1495,8 @@ paths:
       responses:
         '200': {description: El comprobante, content: {application/json: {schema: {$ref: '#/components/schemas/VentaRifaResultado'}}}}
         '400': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Conflicto'}
   /api/v1/rifas/{id}/reclamos:
     parameters: [{$ref: '#/components/parameters/id'}]
     post:

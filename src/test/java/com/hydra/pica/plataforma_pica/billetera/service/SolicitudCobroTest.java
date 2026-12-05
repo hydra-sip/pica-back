@@ -45,14 +45,14 @@ class SolicitudCobroTest {
     void laClaveDeIdempotenciaNoPuedeEstarVacia(String clave) {
         assertThatThrownBy(() -> new SolicitudCobro(1L, TipoMovimiento.COMISION, MIL, 3L, null, clave, null))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("La clave de idempotencia va de 1 a 64 caracteres");
+                .hasMessage("La clave de idempotencia va de 1 a 95 caracteres");
     }
 
     @Test
-    void laClaveDeIdempotenciaTieneHasta64Caracteres() {
-        assertThat(new SolicitudCobro(1L, TipoMovimiento.COMISION, MIL, 3L, null, "c".repeat(64), null)
-                .claveIdempotencia()).hasSize(64);
-        assertThatThrownBy(() -> new SolicitudCobro(1L, TipoMovimiento.COMISION, MIL, 3L, null, "c".repeat(65), null))
+    void laClaveDeIdempotenciaTieneHasta95Caracteres() {
+        assertThat(new SolicitudCobro(1L, TipoMovimiento.COMISION, MIL, 3L, null, "c".repeat(95), null)
+                .claveIdempotencia()).hasSize(95);
+        assertThatThrownBy(() -> new SolicitudCobro(1L, TipoMovimiento.COMISION, MIL, 3L, null, "c".repeat(96), null))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
