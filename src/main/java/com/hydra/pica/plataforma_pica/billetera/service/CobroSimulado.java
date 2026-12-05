@@ -6,6 +6,8 @@ import com.hydra.pica.plataforma_pica.billetera.domain.EstadoMovimiento;
 import com.hydra.pica.plataforma_pica.billetera.domain.Movimiento;
 import com.hydra.pica.plataforma_pica.billetera.repository.BilleteraRepository;
 import com.hydra.pica.plataforma_pica.billetera.repository.MovimientoRepository;
+import com.hydra.pica.plataforma_pica.common.error.CodigoError;
+import com.hydra.pica.plataforma_pica.common.error.ConflictoException;
 import com.hydra.pica.plataforma_pica.inscripcion.repository.InscripcionRepository;
 import com.hydra.pica.plataforma_pica.torneo.repository.TorneoRepository;
 import com.hydra.pica.plataforma_pica.user.repository.UsuarioRepository;
@@ -64,11 +66,12 @@ public class CobroSimulado implements CobroService {
         return movimientoRepository.save(movimiento);
     }
 
-    // la misma clave para otro pago es un error de quien cobra, no un reintento
+    // la misma clave para otro pago no es un reintento: 409, no 500
     private Movimiento mismoCobro(Movimiento anterior, Billetera billetera, SolicitudCobro solicitud) {
         if (!anterior.getBilletera().getId().equals(billetera.getId()) || anterior.getTipo() != solicitud.tipo()
                 || anterior.getMonto().compareTo(solicitud.monto()) != 0) {
-            throw new IllegalArgumentException("La clave " + solicitud.claveIdempotencia() + " ya se usó en otro cobro");
+            throw new ConflictoException(CodigoError.CLAVE_IDEMPOTENCIA_USADA,
+                    "La clave " + solicitud.claveIdempotencia() + " ya se usó en otro cobro");
         }
         return anterior;
     }

@@ -232,6 +232,28 @@ class VentaRifaServiceIntegracionTest {
     }
 
     @Test
+    void laClaveDelCompradorNoOcupaLasReferenciasQueArmaElBack() {
+        ventaRifaService.reservar(otro, rifa, List.of(14));
+
+        VentaRifaResultado compra = ventaRifaService.comprar(otro, rifa, List.of(14), "inscripcion-42");
+
+        Ticket ticket = ticketRepository.findById(compra.ticketId()).orElseThrow();
+        assertThat(ticket.getClaveIdempotencia()).isEqualTo("inscripcion-42");
+        assertThat(ticket.getMovimiento().getReferenciaExterna()).isEqualTo("sim-compra-u" + otro + "-inscripcion-42");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM movimiento WHERE referencia_externa = 'sim-inscripcion-42'",
+                Long.class)).isZero();
+    }
+
+    @Test
+    void unaClaveDe64CaracteresEntraEnLaReferencia() {
+        ventaRifaService.reservar(comprador, rifa, List.of(15));
+
+        VentaRifaResultado compra = ventaRifaService.comprar(comprador, rifa, List.of(15), "k".repeat(64));
+
+        assertThat(compra.ticketId()).isNotNull();
+    }
+
+    @Test
     void sinClaveNoSeCompra() {
         assertThatThrownBy(() -> ventaRifaService.comprar(comprador, rifa, List.of(5), " "))
                 .isInstanceOfSatisfying(ApiException.class,

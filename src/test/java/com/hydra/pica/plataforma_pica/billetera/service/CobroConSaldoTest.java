@@ -137,14 +137,32 @@ class CobroConSaldoTest {
     }
 
     @Test
-    void laMismaClaveEnOtroCobroEsUnError() {
+    void laMismaClaveEnOtroCobroEsUn409() {
         Billetera billetera = billeteraCon("5000.00");
         Movimiento anterior = anterior(billetera, TipoMovimiento.INSCRIPCION, MIL);
         when(movimientoRepository.findByReferenciaExterna("pago-inscripcion-1")).thenReturn(Optional.of(anterior));
 
         assertThatThrownBy(() -> cobroConSaldo.cobrar(pagoDeInscripcion("inscripcion-1", new BigDecimal("999.00"))))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOfSatisfying(ApiException.class, e -> {
+                    assertThat(e.getStatus()).isEqualTo(HttpStatus.CONFLICT);
+                    assertThat(e.getCodigo()).isEqualTo(CodigoError.CLAVE_IDEMPOTENCIA_USADA);
+                })
                 .hasMessage("La clave inscripcion-1 ya se usó en otro cobro");
+    }
+
+    @Test
+    void laClaveDeUnCobroDeOtraBilleteraEsUn409YNoCobra() {
+        Billetera billetera = billeteraCon("5000.00");
+        Billetera ajena = Billetera.nuevaPara(new Usuario());
+        ReflectionTestUtils.setField(ajena, "id", 71L);
+        when(movimientoRepository.findByReferenciaExterna("pago-inscripcion-1"))
+                .thenReturn(Optional.of(anterior(ajena, TipoMovimiento.INSCRIPCION, MIL)));
+
+        assertThatThrownBy(() -> cobroConSaldo.cobrar(pagoDeInscripcion("inscripcion-1", MIL)))
+                .isInstanceOfSatisfying(ApiException.class,
+                        e -> assertThat(e.getCodigo()).isEqualTo(CodigoError.CLAVE_IDEMPOTENCIA_USADA));
+        assertThat(billetera.getSaldoDisponible()).isEqualByComparingTo("5000.00");
+        verify(movimientoRepository, never()).save(any());
     }
 
     @Test
