@@ -38,6 +38,7 @@ import com.hydra.pica.plataforma_pica.torneo.dto.InformacionTorneoRequest;
 import com.hydra.pica.plataforma_pica.torneo.dto.OpcionesTorneo;
 import com.hydra.pica.plataforma_pica.torneo.dto.TorneoInformacion;
 import com.hydra.pica.plataforma_pica.torneo.repository.CanchaRepository;
+import com.hydra.pica.plataforma_pica.torneo.repository.PremioRepository;
 import com.hydra.pica.plataforma_pica.torneo.repository.TorneoRepository;
 import com.hydra.pica.plataforma_pica.user.repository.UsuarioRepository;
 import lombok.RequiredArgsConstructor;
@@ -74,6 +75,7 @@ public class TorneoService {
     private final TorneosPropios torneosPropios;
     private final EdicionTorneo edicionTorneo;
     private final CanchaRepository canchaRepository;
+    private final PremioRepository premioRepository;
     private final UsuarioRepository usuarioRepository;
     private final TorneoProperties torneoProperties;
     private final ParametrosPlataforma parametrosPlataforma;
@@ -129,6 +131,7 @@ public class TorneoService {
                     .con("campos", bloqueados);
         }
         List<ErrorCampo> errores = erroresEntreCampos(request, cambiados);
+        validarPremiosContraElCupo(torneo, request, errores);
         if (!borrador) {
             agregarErroresDePublicado(torneo, request, cambiados, errores);
         }
@@ -398,6 +401,21 @@ public class TorneoService {
         } else if (sinSede && (request.modalidad() == Modalidad.PRESENCIAL || conCanchas)) {
             errores.add(new ErrorCampo("sede", ErrorCampo.Codigo.REQUERIDO,
                     conCanchas ? "Las canchas son de una sede" : "Un torneo presencial necesita sede"));
+        }
+    }
+
+    /**
+     * El paso 3 no deja cargar más puestos con premio que el cupo; al revés tampoco: bajar el cupo por debajo de los
+     * puestos dejaba un premio que nadie podía ganar (PICA-548).
+     */
+    private void validarPremiosContraElCupo(Torneo torneo, InformacionTorneoRequest request, List<ErrorCampo> errores) {
+        if (request.cupoMaximo() == null) {
+            return;
+        }
+        long puestos = premioRepository.countByTorneoId(torneo.getId());
+        if (request.cupoMaximo() < puestos) {
+            errores.add(new ErrorCampo("cupoMaximo", ErrorCampo.Codigo.RANGO_INVALIDO,
+                    "Hay " + puestos + " puestos con premio: el cupo no puede ser menor"));
         }
     }
 
