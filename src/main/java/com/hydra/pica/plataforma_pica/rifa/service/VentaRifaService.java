@@ -89,6 +89,8 @@ public class VentaRifaService {
         exigirTope(numeros);
         List<Integer> elegidos = validarNumeros(rifa, numeros);
 
+        // los pedidos del mismo usuario van de a uno: cada uno reemplaza la reserva del anterior en vez de sumarse
+        usuarioRepository.bloquear(usuarioId);
         numeroRepository.liberarDelUsuario(rifaId, usuarioId);
         numeroRepository.liberarVencidas(rifaId, elegidos, ahora.minus(rifaProperties.duracionReserva()));
         List<Integer> ocupados = numeroRepository.findByIdRifaIdAndIdNumeroIn(rifaId, elegidos).stream()
