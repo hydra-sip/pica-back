@@ -1,5 +1,6 @@
 package com.hydra.pica.plataforma_pica.control.repository;
 
+import java.time.Instant;
 import java.util.Optional;
 
 import com.hydra.pica.plataforma_pica.control.domain.AlertaFraude;
@@ -35,6 +36,13 @@ public interface AlertaFraudeRepository extends JpaRepository<AlertaFraude, Long
 
     boolean existsByReglaAndUsuarioIdAndEstado(
             ReglaFraude regla, Long usuarioId, EstadoAlertaFraude estado);
+
+    /** Cuándo soporte revisó por última vez una alerta de esa regla para el usuario; vacío si nunca. */
+    @Query("""
+            select max(a.revisadaEn) from AlertaFraude a
+            where a.regla = :regla and a.usuario.id = :usuarioId
+              and a.estado = com.hydra.pica.plataforma_pica.control.domain.EstadoAlertaFraude.REVISADA""")
+    Optional<Instant> ultimaRevision(@Param("regla") ReglaFraude regla, @Param("usuarioId") Long usuarioId);
 
     boolean existsByReglaAndUsuarioIdAndTorneoIdAndEstado(
             ReglaFraude regla, Long usuarioId, Long torneoId, EstadoAlertaFraude estado);

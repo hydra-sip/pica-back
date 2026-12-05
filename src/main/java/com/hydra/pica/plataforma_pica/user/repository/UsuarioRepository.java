@@ -112,4 +112,12 @@ public interface UsuarioRepository extends
     /** Para la ficha de un usuario (GET /admin/usuarios/{id}): hay que poder verlo para reactivarlo. */
     @Query(value = "SELECT * FROM usuario WHERE id = :id", nativeQuery = true)
     Optional<Usuario> findByIdIncluyendoEliminados(@Param("id") Long id);
+
+    /**
+     * Pone en fila los pedidos de un mismo usuario que reemplazan algo suyo, como su reserva en una rifa: sin esto,
+     * varios a la vez no veían lo que insertaban los otros y se sumaban. FOR NO KEY UPDATE no frena los insert de
+     * otras tablas que apuntan al usuario.
+     */
+    @Query(value = "SELECT id FROM usuario WHERE id = :id FOR NO KEY UPDATE", nativeQuery = true)
+    Long bloquear(@Param("id") Long id);
 }

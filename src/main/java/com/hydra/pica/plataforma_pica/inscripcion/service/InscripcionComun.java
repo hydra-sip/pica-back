@@ -86,6 +86,11 @@ class InscripcionComun {
     }
 
     void validarUsuario(Usuario usuario) {
+        // la baja deja el estado como estaba (PICA-503); en una nómina llega por un join, que no lo filtra
+        if (usuario.getEliminadoEn() != null) {
+            throw new ConflictoException(CodigoError.USUARIO_NO_ACTIVO,
+                    "El usuario " + usuario.getId() + " está dado de baja");
+        }
         if (usuario.getEstado() == EstadoUsuario.ACTIVO) {
             return;
         }

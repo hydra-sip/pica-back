@@ -167,6 +167,19 @@ class InscripcionServiceIntegracionTest {
 
     // --- confirmar ----------------------------------------------------------
 
+    // PICA-539: con el borrador ya creado lo designan árbitro (la designación solo mira las activas) y no confirma
+    @Test
+    void unArbitroDesignadoConElBorradorYaCreadoNoConfirma() {
+        long id = inscripcionDe(jugador, "BORRADOR");
+        jdbc.update("INSERT INTO torneo_arbitro (torneo_id, usuario_id, estado) VALUES (?, ?, 'PENDIENTE')", torneo,
+                jugador);
+
+        assertError(() -> inscripcionService.confirmar(jugador, id, true), HttpStatus.FORBIDDEN,
+                CodigoError.INSCRIPCION_NO_PERMITIDA_EN_TORNEO);
+        assertThat(jdbc.queryForObject("SELECT estado FROM inscripcion WHERE id = ?", String.class, id))
+                .isEqualTo("BORRADOR");
+    }
+
     @Test
     void confirmarPasaElBorradorAPendienteDePagoYGuardaCuandoSeAceptoElReglamento() {
         long id = inscripcionDe(jugador, "BORRADOR");

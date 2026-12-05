@@ -58,9 +58,11 @@ public class ReglaCancelacionesReiteradas implements ReglaDeFraude {
                 WHERE t.organizador_id = :organizadorId
                   AND t.eliminado_en IS NULL
                   AND c.estado <> 'EN_REVISION'
+                  AND c.creado_en > :desde
                 ORDER BY c.creado_en DESC, c.id DESC
                 """)
                 .setParameter("organizadorId", organizadorId)
+                .setParameter("desde", alertas.desdeLaUltimaRevision(ReglaFraude.CANCELACIONES_REITERADAS, organizadorId))
                 .getResultList();
 
         List<Long> torneoIds = filas.stream().map(Number::longValue).toList();

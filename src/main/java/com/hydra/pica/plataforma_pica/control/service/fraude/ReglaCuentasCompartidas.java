@@ -1,5 +1,6 @@
 package com.hydra.pica.plataforma_pica.control.service.fraude;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -39,7 +40,7 @@ public class ReglaCuentasCompartidas implements ReglaDeFraude {
 
         @SuppressWarnings("unchecked")
         List<Object[]> filas = entityManager.createNativeQuery("""
-                SELECT u.id, u.username, c.tipo
+                SELECT u.id, u.username, c.tipo, c.creado_en
                 FROM cuenta_bancaria c
                 JOIN usuario u ON u.id = c.usuario_id
                 WHERE c.eliminado_en IS NULL
@@ -59,6 +60,11 @@ public class ReglaCuentasCompartidas implements ReglaDeFraude {
             }
         }
         if (usuarios.size() < minUsuarios) {
+            return false;
+        }
+        // ya revisada: solo vuelve a alertar si alguien cargó esta cuenta después de la revisión (PICA-549)
+        Instant desde = alertas.desdeLaUltimaRevision(ReglaFraude.CUENTAS_COMPARTIDAS, usuarioId);
+        if (filas.stream().noneMatch(fila -> fila[3] != null && aInstante(fila[3]).isAfter(desde))) {
             return false;
         }
         if (alertaFraudeRepository.existsPendienteCuentaCompartidaPorValor(valorLimpio)
@@ -113,5 +119,15 @@ public class ReglaCuentasCompartidas implements ReglaDeFraude {
             }
         }
         return creadas;
+    }
+
+    private static Instant aInstante(Object valor) {
+        if (valor instanceof Instant instante) {
+            return instante;
+        }
+        if (valor instanceof java.time.OffsetDateTime fecha) {
+            return fecha.toInstant();
+        }
+        return ((java.sql.Timestamp) valor).toInstant();
     }
 }

@@ -40,7 +40,6 @@ info:
 
 servers:
   - {url: 'http://localhost:8080', description: Local}
-  - {url: 'https://pica-hydra.duckdns.org', description: Staging (EC2 en São Paulo, ver infra/README.md)}
 
 tags:
   - {name: Auth, description: 'Registro, verificación, login, refresh, Google. HU-101/102, Mateo.'}
@@ -724,8 +723,9 @@ paths:
       x-owner: Tomás
       x-permiso: ROL_EDITAR
       description: >-
-        Lista completa, reemplaza (vacía = sin permisos; los repetidos cuentan una vez). Los usuarios
-        lo ven en su próximo token (los permisos se calculan al emitir el JWT).
+        Lista completa, reemplaza (vacía = sin permisos; los repetidos cuentan una vez). Los access tokens
+        ya emitidos de sus usuarios dejan de valer (401): al renovarlos con el refresh salen con los permisos nuevos.
+        Lo mismo al inactivar, dar de baja o reactivar el rol.
         403 `ROL_PROTEGIDO` (SUPER_USUARIO; a PARTICIPANTE sí se le cambian). 404 si el rol está dado
         de baja, y `PERMISO_NO_ENCONTRADO` con los códigos que no existen en `invalidos` (no se guarda nada).
         409 `ROL_INACTIVO`.
@@ -1496,6 +1496,8 @@ paths:
       responses:
         '200': {description: El comprobante, content: {application/json: {schema: {$ref: '#/components/schemas/VentaRifaResultado'}}}}
         '400': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Conflicto'}
   /api/v1/rifas/{id}/reclamos:
     parameters: [{$ref: '#/components/parameters/id'}]
     post:
@@ -1628,8 +1630,16 @@ paths:
       x-jira: PICA-318
       x-owner: Salvador
       description: >-
-        Carga saldo en la billetera virtual del usuario autenticado. Acredita el monto de forma idempotente
-        por referencia externa, soportando concurrencia y reintentos automáticos.
+        Carga saldo en la billetera virtual del usuario autenticado. Con `Idempotency-Key`, un reintento con la
+        misma clave (por ejemplo, después de un timeout) devuelve la misma carga sin acreditar de nuevo; la misma
+        clave con otro monto da 409 `CLAVE_IDEMPOTENCIA_USADA`. Sin la clave, cada pedido es una carga nueva. 400
+        `VALIDACION` con `LONGITUD` en `Idempotency-Key` si pasa de 64 caracteres.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema: {type: string, minLength: 1, maxLength: 64}
+          description: Una por carga (por ejemplo, un UUID); repetirla devuelve la misma carga
       requestBody:
         required: true
         content:
@@ -2197,7 +2207,9 @@ paths:
         cerrada, o en curso. Sin gastos se aprueba sola (`estado` AUTOMATICA): el torneo pasa a CANCELADO con el
         motivo, las inscripciones confirmadas a REINTEGRADA y las que no terminaron de pagar a CANCELADA, la custodia
         queda REINTEGRADA y cada billetera que pagó recupera todo lo que pagó (inscripción y gastos administrativos)
-        con un movimiento REINTEGRO, y un mail que lo dice. Con gastos queda en revisión (`estado` EN_REVISION, `reintegrado` 0): el torneo
+        con un movimiento REINTEGRO, y un mail que lo dice. Lo que sus rifas aportaban al pozo vuelve a los
+        compradores de cada rifa, en proporción a lo que pagó cada uno por sus números (REINTEGRO), al cancelarse si la
+        rifa ya se liquidó o al liquidarse la rifa si no. Con gastos queda en revisión (`estado` EN_REVISION, `reintegrado` 0): el torneo
         pasa a CANCELACION_EN_REVISION con el motivo, la plata sigue en custodia y las inscripciones no cambian hasta
         que soporte decida; no se puede editar ni volver a enviar. Mientras tanto se bloquea lo mismo que con
         CANCELADO: pronósticos (409 `PRONOSTICO_FUERA_DE_VENTANA`), árbitros y designaciones (409
@@ -2283,8 +2295,8 @@ paths:
         `fechaInicio` o si entre `cierreInscripcion` y `fechaInicio` no está el margen MARGEN_CIERRE_INICIO_MIN. Con
         `app.torneos.sin-validar-fechas` (PICA-448) las fechas pueden ser pasadas y el cierre no tiene que ser
         posterior al plazo; el orden y el margen se exigen igual. 409 `TORNEO_NO_REPROGRAMABLE` en otro estado (trae
-        `estado`), `BRACKET_CON_RESULTADOS` si ya hay resultados cargados y `REPROGRAMACION_EN_CURSO` si ya hay una
-        con el plazo abierto.
+        `estado`), `BRACKET_CON_RESULTADOS` si algún partido ya tuvo actividad (resultado, check-in, ausencia...) y
+        `REPROGRAMACION_EN_CURSO` si ya hay una con el plazo abierto.
       requestBody:
         required: true
         content:
@@ -2522,8 +2534,9 @@ paths:
       x-permiso: TORNEO_GESTIONAR
       x-owner: Tomás
       description: >-
-        Otro sorteo con otra semilla, con las mismas reglas que el alta, mientras no haya ningún resultado cargado
-        (409 `BRACKET_CON_RESULTADOS`). La auditoría guarda también la semilla anterior. Sin bracket todavía, lo
+        Otro sorteo con otra semilla, con las mismas reglas que el alta, mientras ningún partido haya tenido
+        actividad: resultado, check-in, ausencia, evidencia, objeción o sanción (409 `BRACKET_CON_RESULTADOS`). Los
+        pronósticos no frenan: se borran con los cruces viejos. La auditoría guarda también la semilla anterior. Sin bracket todavía, lo
         genera. 409 `TORNEO_NO_EDITABLE` si el torneo terminó o se canceló. Con fase de grupos, 409
         `GRUPOS_YA_SORTEADOS`: salen de drand y con la misma lista saldría lo mismo.
       responses:
@@ -2966,8 +2979,9 @@ paths:
         o EN_CURSO y el partido PROGRAMADO, aunque todavía falte el rival (si no, 409 `PARTIDO_NO_PROGRAMABLE`: con un
         check-in hecho la fecha queda fija). Se puede reprogramar, pero no sacarle la fecha. 400 `VALIDACION` en
         `fechaProgramada`: `REQUERIDO` si no viene y `RANGO_INVALIDO` si es pasada, anterior a `fechaInicio` o
-        posterior a `fechaFin` del torneo (con `app.torneos.sin-validar-fechas`, solo para el ambiente de prueba,
-        cualquier fecha). Queda en la auditoría (MODIFICACION, entidad PARTIDO) y en el historial del partido como
+        posterior a `fechaFin` del torneo, o si con esa fecha la ventana de check-in ya habría cerrado (nadie podría
+        presentarse y el partido se resolvería por ausencia) (con `app.torneos.sin-validar-fechas`, solo para el
+        ambiente de prueba, cualquier fecha). Queda en la auditoría (MODIFICACION, entidad PARTIDO) y en el historial del partido como
         PROGRAMADO.
       requestBody:
         required: true
@@ -3945,12 +3959,16 @@ paths:
         404 `INSCRIPCION_NO_ENCONTRADA` si no existe o si es de otro usuario; `TORNEO_NO_ENCONTRADO` si el
         torneo fue dado de baja.
         409 `INSCRIPCION_NO_EDITABLE` si no está en PENDIENTE_PAGO (ni CONFIRMADA); `INSCRIPCION_NO_ABIERTA` si el
-        torneo ya no tiene la inscripción abierta; `USUARIO_NO_ACTIVO`; `ORGANIZADOR_BLOQUEADO` (HU-703: no se cobra
+        torneo ya no tiene la inscripción abierta; `USUARIO_NO_ACTIVO`, también si un jugador de la nómina fue dado
+        de baja después de confirmar; `NOMINA_INVALIDA` si la nómina ya no cumple el torneo (por ejemplo, bajaron la
+        nómina máxima) y `JUGADOR_YA_INSCRIPTO`: en un equipo la nómina se vuelve a revisar como al confirmar, y no se
+        cobra nada; `ORGANIZADOR_BLOQUEADO` (HU-703: no se cobra
         nada y la inscripción sigue en PENDIENTE_PAGO); `CUPO_COMPLETO`; `SALDO_INSUFICIENTE` (con
         `faltante`) si el disponible no alcanza para el valor más los gastos: no se cobra nada y la inscripción sigue
         en PENDIENTE_PAGO, sin ocupar lugar; `COBRO_RECHAZADO` si el pago no se aprobó (por ejemplo, con la billetera
         bloqueada) y no se cobró nada.
-        403 `USUARIO_BLOQUEADO` si tiene un bloqueo vigente.
+        403 `USUARIO_BLOQUEADO` si tiene un bloqueo vigente (él o un jugador de la nómina);
+        `INSCRIPCION_NO_PERMITIDA_EN_TORNEO` si un jugador de la nómina pasó a ser árbitro.
       parameters: [{$ref: '#/components/parameters/id'}]
       responses:
         '200': {description: Inscripción confirmada, content: {application/json: {schema: {$ref: '#/components/schemas/InscripcionDetalle'}}}}
@@ -4380,7 +4398,7 @@ components:
         GASTO_YA_PAGADO (el gasto común ya tiene comprobante) · INSCRIPCION_NO_CERRADA (el bracket se genera con la inscripción cerrada) ·
         PARTICIPANTES_INSUFICIENTES (menos inscripciones confirmadas que `inscriptosMinimos`: al cerrar la inscripción,
         al generar el bracket o al sortear los grupos) · BRACKET_YA_GENERADO (se puede regenerar) ·
-        SIN_ARBITROS (cada partido necesita un árbitro que haya aceptado la designación) · BRACKET_CON_RESULTADOS (ya hay resultados: no se
+        SIN_ARBITROS (cada partido necesita un árbitro que haya aceptado la designación) · BRACKET_CON_RESULTADOS (algún partido ya tuvo actividad: no se
         regenera) · SEMILLA_NO_DISPONIBLE (la ronda de drand del sorteo de grupos todavía no salió; con `disponibleEn`) ·
         GRUPOS_YA_SORTEADOS (los grupos no se vuelven a sortear) · PARTIDO_NO_EN_JUEGO (el resultado se carga con el torneo en curso, los dos rivales y el partido
         sin resultado) · PARTIDO_CERRADO (ya no se le suma evidencia) · RESULTADO_NO_PENDIENTE (no hay un resultado
@@ -4940,6 +4958,10 @@ components:
         nota: {type: string, minLength: 1, maxLength: 1000, examples: ['Se verificó la operación con el usuario; sin indicios adicionales.']}
     ReglaFraude:
       type: string
+      description: >-
+        Las acumulativas cuentan desde la última alerta revisada de esa regla para el usuario (PICA-549):
+        CANCELACIONES_REITERADAS y OBJECIONES_ABUSIVAS vuelven a alertar solo si después de la revisión se llega otra vez
+        al umbral; CUENTAS_COMPARTIDAS, solo si alguien cargó la cuenta después de la revisión.
       enum: [COMPRA_MASIVA_RIFA, CARRUSEL_CARGA_RETIRO, CANCELACIONES_REITERADAS, OBJECIONES_ABUSIVAS, CUENTAS_COMPARTIDAS]
     EstadoAlertaFraude:
       type: string
@@ -5293,7 +5315,8 @@ components:
         `fechaFin` si es anterior al inicio y en `cierreInscripcionEn` si no cierra al menos
         `OpcionesTorneo.margenCierreInicioMin` minutos antes del inicio · `REQUERIDO` en
         `sede` si es presencial o trae canchas · `VALOR_INVALIDO` en `canchas` si es online · `RANGO_INVALIDO` en
-        `cupoMaximo` fuera de 2 a `OpcionesTorneo.cupoMaximo`, en `cupoMinimo` menor que 2 o mayor que el cupo, y
+        `cupoMaximo` fuera de 2 a `OpcionesTorneo.cupoMaximo` o menor que los puestos con premio ya cargados (PICA-548),
+        en `cupoMinimo` menor que 2 o mayor que el cupo, y
         en `nominaMaxima` menor que `tamanioEquipo` · `VALOR_INVALIDO` en `tamanioEquipo` o `nominaMaxima` si no
         es por equipos, o si no son positivos. Con grupos (CR-02): `VALOR_INVALIDO` en `reglasGrupos` si el formato es
         eliminación directa · `RANGO_INVALIDO` en `reglasGrupos.tamanioGrupo`, `reglasGrupos.clasificanPorGrupo`,
@@ -6391,7 +6414,7 @@ components:
         total: {type: number, description: Lo que se cobró}
         compradoEn: {type: string, format: date-time}
         pozoRifa: {type: number, description: 'Lo que va a los premios de lo vendido hasta ahora: sin el aporte al torneo (HU-405)'}
-        pozoTorneo: {type: [number, 'null'], description: 'El pozo del torneo de ahora; sin torneo, null'}
+        pozoTorneo: {type: [number, 'null'], description: 'El pozo del torneo de ahora: lo cobrado de las inscripciones confirmadas menos los gastos (nunca menos de 0), más lo que aportan sus rifas por lo vendido; sin torneo, null'}
     EstadoCustodia:
       type: string
       enum: [RETENIDA, LIBERADA, REINTEGRADA]

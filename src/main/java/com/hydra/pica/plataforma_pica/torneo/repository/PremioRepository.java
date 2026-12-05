@@ -11,5 +11,7 @@ public interface PremioRepository extends JpaRepository<Premio, PremioId> {
 
     List<Premio> findByTorneoIdOrderByIdPuestoAsc(Long torneoId);
 
+    long countByTorneoId(Long torneoId);
+
     List<Premio> findByTorneoIdInOrderByIdPuestoAsc(Collection<Long> torneoIds);
 }

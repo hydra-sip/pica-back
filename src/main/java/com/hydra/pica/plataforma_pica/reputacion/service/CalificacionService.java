@@ -13,6 +13,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import com.hydra.pica.plataforma_pica.common.error.CodigoError;
 import com.hydra.pica.plataforma_pica.common.error.ConflictoException;
+import com.hydra.pica.plataforma_pica.common.error.NombreDeConstraint;
 import com.hydra.pica.plataforma_pica.common.error.NoEncontradoException;
 import com.hydra.pica.plataforma_pica.common.error.ProhibidoException;
 import com.hydra.pica.plataforma_pica.control.domain.AccionAuditoria;
@@ -32,6 +33,7 @@ import com.hydra.pica.plataforma_pica.user.domain.Usuario;
 import com.hydra.pica.plataforma_pica.user.dto.UsuarioPublico;
 import com.hydra.pica.plataforma_pica.user.repository.UsuarioRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -44,6 +46,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @RequiredArgsConstructor
 public class CalificacionService {
+
+    private static final String UNA_POR_TORNEO = "uk_calificacion_torneo_usuario";
 
     private final CalificacionRepository calificacionRepository;
     private final SancionRepository sancionRepository;
@@ -80,7 +84,17 @@ public class CalificacionService {
                 ? null : request.comentario().strip());
         calificacion.setNoConfiable(request.noConfiable());
         calificacion.setCreadaEn(Instant.now(clock));
-        calificacion = calificacionRepository.saveAndFlush(calificacion);
+        try {
+            calificacion = calificacionRepository.saveAndFlush(calificacion);
+        } catch (DataIntegrityViolationException e) {
+            // dos pedidos a la vez (doble clic): los dos pasaron el chequeo de arriba y la base frenó al segundo
+            if (UNA_POR_TORNEO.equals(NombreDeConstraint.de(e))) {
+                throw new ConflictoException(CodigoError.JUGADOR_YA_CALIFICADO,
+                        "El usuario " + request.usuarioId() + " ya está calificado en el torneo " + torneoId)
+                        .con("usuarioId", request.usuarioId());
+            }
+            throw e;
+        }
 
         Map<String, Object> detalle = new LinkedHashMap<>();
         detalle.put("calificacionId", calificacion.getId());

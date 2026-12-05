@@ -116,6 +116,8 @@ public class UsuarioEdicionService {
 
         if (cambiaEmail) {
             eventos.publishEvent(new EmailDeUsuarioCambiado(usuario.getId(), usuario.getEmail()));
+            // el mail queda sin verificar: el refresh ya no renovaba, pero el access seguía hasta 15 minutos (PICA-546)
+            eventos.publishEvent(new SesionesDeUsuarioInvalidadas(usuario.getId()));
         }
         return UsuarioDetalle.desde(usuario, persona, false);
     }
@@ -265,7 +267,7 @@ public class UsuarioEdicionService {
      * escalada que {@link UsuarioRolService#validarQuePuedeAsignar} corta para los roles.
      */
     private void exigirSusPermisos(Usuario usuario, String accion) {
-        Set<String> suyos = permisoService.permisosDe(usuario.getId());
+        Set<String> suyos = permisoService.permisosAsignadosDe(usuario.getId());
         if (suyos.isEmpty()) {
             return;
         }

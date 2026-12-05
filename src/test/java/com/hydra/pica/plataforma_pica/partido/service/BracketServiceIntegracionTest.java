@@ -176,6 +176,46 @@ class BracketServiceIntegracionTest {
                 String.class, String.valueOf(torneo))).isEqualTo(primera);
     }
 
+    // PICA-538: un check-in o una ausencia no tienen puntaje, pero dejan filas que apuntan al partido (fair play,
+    // sanciones...): antes pasaban el freno y el borrado daba 500
+    @Test
+    void conUnCheckInOUnaAusenciaNoSeRegeneraYDa409() {
+        inscribir(4);
+        bracketService.generar(organizador, torneo);
+        entityManager.flush();
+        Long partido = primerPartido();
+
+        jdbc.update("UPDATE juega SET checkin_en = now() WHERE partido_id = ? AND lado = 'LOCAL'", partido);
+        assertThatThrownBy(() -> bracketService.regenerar(organizador, torneo))
+                .extracting("codigo").isEqualTo(CodigoError.BRACKET_CON_RESULTADOS);
+
+        jdbc.update("UPDATE juega SET checkin_en = NULL WHERE partido_id = ?", partido);
+        jdbc.update("UPDATE partido SET estado = 'WALKOVER' WHERE id = ?", partido);
+        assertThatThrownBy(() -> bracketService.regenerar(organizador, torneo))
+                .extracting("codigo").isEqualTo(CodigoError.BRACKET_CON_RESULTADOS);
+    }
+
+    @Test
+    void losPronosticosNoFrenanElRegeneradoYSeBorranConLosCruces() {
+        inscribir(4);
+        bracketService.generar(organizador, torneo);
+        entityManager.flush();
+        jdbc.update("INSERT INTO pronostico (usuario_id, partido_id, eleccion) VALUES (?, ?, '1')", arbitro,
+                primerPartido());
+
+        bracketService.regenerar(organizador, torneo);
+
+        entityManager.flush();
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM pronostico pr JOIN partido p ON p.id = pr.partido_id WHERE p.torneo_id = ?""",
+                Integer.class, torneo)).isZero();
+    }
+
+    private Long primerPartido() {
+        return jdbc.queryForObject("SELECT id FROM partido WHERE torneo_id = ? AND ronda = 1 ORDER BY posicion LIMIT 1",
+                Long.class, torneo);
+    }
+
     // --- ver (PICA-216) --------------------------------------------------------
 
     @Test

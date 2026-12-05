@@ -70,7 +70,6 @@ Cantidades al 03/12/2026, contadas como las corre cada herramienta (un `@Paramet
 | pica-back | `verify` | cada PR y cada push a dev y main | `./mvnw verify`: todos los tests y el mínimo de JaCoCo | sí, a dev y a main |
 | pica-back | `imagen` | después de `verify` | construye la imagen Docker; en dev además la publica en GHCR | sí, a dev y a main |
 | pica-back | `migraciones` | cada PR | que las migraciones nuevas sigan a la última de dev, sin números repetidos | sí, a dev |
-| pica-back | `contrato` | cada push a dev, después del deploy | la prueba de humo del contrato contra staging (`scripts/prueba-de-humo.sh`) | no: corre después del merge |
 | pica-web | `verify` | cada PR y cada push a dev y main | lint (sin warnings), Vitest y build | sí, a dev y a main |
 | pica-web | `imagen` | después de `verify` | construye la imagen; en dev además la publica | sí, a dev y a main |
 | pica-web | `e2e` | cada PR y cada push a dev y main, en paralelo con `verify` | Playwright contra el back de dev; si falla, sube el reporte, las trazas y el log del back | todavía no: deja el PR en rojo, pero falta sumarlo a la protección de la rama |

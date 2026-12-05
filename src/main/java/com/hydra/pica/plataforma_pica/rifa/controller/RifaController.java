@@ -4,15 +4,19 @@ import java.net.URI;
 
 import jakarta.validation.Valid;
 
+import com.hydra.pica.plataforma_pica.common.archivo.FormatoArchivo;
 import com.hydra.pica.plataforma_pica.common.security.UsuarioActual;
 import com.hydra.pica.plataforma_pica.rifa.dto.PremiosRifaRequest;
 import com.hydra.pica.plataforma_pica.rifa.dto.PublicarRifaRequest;
 import com.hydra.pica.plataforma_pica.rifa.dto.RifaDetalle;
 import com.hydra.pica.plataforma_pica.rifa.dto.RifaRequest;
 import com.hydra.pica.plataforma_pica.rifa.dto.RifaResumen;
+import com.hydra.pica.plataforma_pica.rifa.service.ArchivoVentasRifa;
 import com.hydra.pica.plataforma_pica.rifa.service.CierreVentaService;
 import com.hydra.pica.plataforma_pica.rifa.service.RifaService;
 import com.hydra.pica.plataforma_pica.rifa.service.SorteoRifaService;
+import com.hydra.pica.plataforma_pica.rifa.service.VentasRifaService;
+import com.hydra.pica.plataforma_pica.rifa.service.VentasRifaService.VentasDeLaRifa;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
@@ -25,6 +29,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
@@ -41,12 +46,14 @@ public class RifaController {
     private final RifaService rifaService;
     private final CierreVentaService cierreVentaService;
     private final SorteoRifaService sorteoRifaService;
+    private final VentasRifaService ventasRifaService;
 
     public RifaController(RifaService rifaService, CierreVentaService cierreVentaService,
-            SorteoRifaService sorteoRifaService) {
+            SorteoRifaService sorteoRifaService, VentasRifaService ventasRifaService) {
         this.rifaService = rifaService;
         this.cierreVentaService = cierreVentaService;
         this.sorteoRifaService = sorteoRifaService;
+        this.ventasRifaService = ventasRifaService;
     }
 
     @GetMapping("/mis-rifas")
@@ -104,6 +111,15 @@ public class RifaController {
     @PostMapping("/{id}/sorteo")
     public RifaDetalle sortear(@PathVariable Long id, @UsuarioActual Long usuarioId) {
         return sorteoRifaService.sortear(usuarioId, id);
+    }
+
+    /** Los números vendidos de la rifa con quién los compró, en CSV o PDF. */
+    @GetMapping("/{id}/ventas")
+    public ResponseEntity<byte[]> ventas(@PathVariable Long id, @RequestParam String formato,
+            @UsuarioActual Long usuarioId) {
+        FormatoArchivo pedido = FormatoArchivo.de(formato);
+        VentasDeLaRifa ventas = ventasRifaService.deLaRifa(usuarioId, id);
+        return pedido.adjunto("ventas-rifa-" + id, ArchivoVentasRifa.deLaRifa(ventas.titulo(), ventas.ventas(), pedido));
     }
 
     @DeleteMapping("/{id}")

@@ -25,6 +25,8 @@ import com.hydra.pica.plataforma_pica.common.error.ConflictoException;
 import com.hydra.pica.plataforma_pica.control.domain.AccionAuditoria;
 import com.hydra.pica.plataforma_pica.control.domain.EntidadAuditoria;
 import com.hydra.pica.plataforma_pica.control.service.AuditoriaService;
+import com.hydra.pica.plataforma_pica.rifa.domain.RepartoRifa;
+import com.hydra.pica.plataforma_pica.rifa.domain.Rifa;
 import com.hydra.pica.plataforma_pica.rifa.repository.RifaRepository;
 import com.hydra.pica.plataforma_pica.torneo.repository.TorneoRepository;
 import lombok.RequiredArgsConstructor;
@@ -115,6 +117,68 @@ public class Reintegrador {
                     null));
         }
         return new ReintegroRifa(devuelto, destinatarios);
+    }
+
+    /**
+     * Lo que una rifa liquidada aporta al pozo de un torneo que se canceló (PICA-545): no hay ganadores del torneo que
+     * lo cobren, así que vuelve a los compradores, a cada uno en proporción a lo que pagó por sus números (hacia abajo
+     * al centavo; los centavos que sobran, de a uno a las primeras billeteras). Libera la custodia de la rifa, que
+     * guardaba el aporte desde la liquidación. Sin custodia retenida (ya se pagó o se devolvió), no hace nada.
+     *
+     * @return lo que devolvió
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public BigDecimal reintegrarAporteDeLaRifa(Long rifaId) {
+        Optional<Custodia> custodia = custodiaRepository.findParaLiberarPorRifaId(rifaId);
+        if (custodia.isEmpty() || custodia.get().getEstado() != EstadoCustodia.RETENIDA) {
+            return BigDecimal.ZERO;
+        }
+        Rifa rifa = rifaRepository.findByIdAndEliminadoEnIsNull(rifaId).orElseThrow();
+        Long custodiaId = custodia.get().getId();
+        BigDecimal aporte = RepartoRifa.deLoRecaudado(
+                LiquidacionService.retenido(movimientoRepository, custodiaId).vendido(), rifa.getPctDestinadoTorneo())
+                .alPozoTorneo();
+        List<Pago> pagos = pagos(custodiaId);
+        repartirAporte(pagos, aporte);
+        String titulo = rifa.getTitulo();
+        String torneo = rifa.getTorneo().getNombre();
+
+        custodiaService.liberarRifa(rifaId); // saca lo pagado del retenido y deja la sesión vacía
+        BigDecimal devuelto = BigDecimal.ZERO;
+        for (Pago pago : pagos) {
+            if (pago.devuelto().signum() > 0) {
+                devuelto = devuelto.add(acreditarReintegro(
+                        pago,
+                        m -> m.setRifa(rifaRepository.getReferenceById(rifaId)),
+                        "reint-r" + rifaId + "-b" + pago.billeteraId + "-aporte",
+                        "Reintegro de lo que la rifa " + titulo + " aportaba al torneo " + torneo
+                                + ", que se canceló",
+                        EntidadAuditoria.RIFA,
+                        rifaId.toString(),
+                        null).monto());
+            }
+        }
+        return devuelto;
+    }
+
+    /** A cada uno le toca la parte del aporte que pagó en números; {@code devuelto()} queda en esa parte. */
+    private static void repartirAporte(List<Pago> pagos, BigDecimal aporte) {
+        BigDecimal vendido = pagos.stream().map(p -> p.numeros).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal repartido = BigDecimal.ZERO;
+        for (Pago pago : pagos) {
+            BigDecimal parte = vendido.signum() == 0 ? BigDecimal.ZERO
+                    : aporte.multiply(pago.numeros).divide(vendido, 2, RoundingMode.DOWN);
+            pago.descuento = pago.total.subtract(parte);
+            repartido = repartido.add(parte);
+        }
+        BigDecimal sobra = aporte.subtract(repartido);
+        for (int i = 0; sobra.signum() > 0; i = (i + 1) % pagos.size()) {
+            Pago pago = pagos.get(i);
+            if (pago.numeros.signum() > 0) {
+                pago.descuento = pago.descuento.subtract(CENTAVO);
+                sobra = sobra.subtract(CENTAVO);
+            }
+        }
     }
 
     /**
@@ -231,7 +295,7 @@ public class Reintegrador {
         return monto;
     }
 
-    /** Lo que pagó cada billetera, en orden de billetera: el total y la parte que fue inscripción. */
+    /** Lo que pagó cada billetera, en orden de billetera: el total y la parte que fue inscripción o números de rifa. */
     private List<Pago> pagos(Long custodiaId) {
         Map<Long, Pago> porBilletera = new LinkedHashMap<>();
         for (Object[] fila : movimientoRepository.pagosConSaldoPorBilletera(custodiaId)) {
@@ -240,6 +304,8 @@ public class Reintegrador {
             pago.total = pago.total.add(suma);
             if (fila[1] == TipoMovimiento.INSCRIPCION) {
                 pago.inscripcion = pago.inscripcion.add(suma);
+            } else if (fila[1] == TipoMovimiento.COMPRA_NUMERO) {
+                pago.numeros = pago.numeros.add(suma);
             }
         }
         return new ArrayList<>(porBilletera.values());
@@ -319,6 +385,7 @@ public class Reintegrador {
         private final Long billeteraId;
         private BigDecimal total = BigDecimal.ZERO;
         private BigDecimal inscripcion = BigDecimal.ZERO;
+        private BigDecimal numeros = BigDecimal.ZERO;
         private BigDecimal descuento = BigDecimal.ZERO;
 
         private Pago(Long billeteraId) {

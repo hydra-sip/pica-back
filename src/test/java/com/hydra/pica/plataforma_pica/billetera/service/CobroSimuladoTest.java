@@ -103,12 +103,15 @@ class CobroSimuladoTest {
     }
 
     @Test
-    void laMismaClaveEnOtroCobroEsUnError() {
+    void laMismaClaveEnOtroCobroEsUn409() {
         Movimiento anterior = anterior(billeteraActiva(), MIL);
         when(movimientoRepository.findByReferenciaExterna("sim-inscripcion-1")).thenReturn(Optional.of(anterior));
 
         assertThatThrownBy(() -> cobroSimulado.cobrar(pagoDeInscripcion("inscripcion-1", new BigDecimal("999.00"))))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOfSatisfying(ApiException.class, e -> {
+                    assertThat(e.getStatus()).isEqualTo(HttpStatus.CONFLICT);
+                    assertThat(e.getCodigo()).isEqualTo(CodigoError.CLAVE_IDEMPOTENCIA_USADA);
+                })
                 .hasMessage("La clave inscripcion-1 ya se usó en otro cobro");
     }
 

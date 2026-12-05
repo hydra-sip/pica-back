@@ -39,6 +39,7 @@ public class NotificacionService {
     private final RealtimeNotifier realtimeNotifier;
     private final EmailService emailService;
     private final Executor executor;
+    private final Executor correos;
     private final TransactionTemplate nueva;
     private final String webUrl;
     private final Clock clock;
@@ -49,6 +50,7 @@ public class NotificacionService {
             RealtimeNotifier realtimeNotifier,
             EmailService emailService,
             @Qualifier("notificacionExecutor") Executor executor,
+            @Qualifier("correoExecutor") Executor correos,
             PlatformTransactionManager transacciones,
             @Value("${app.web-url:http://localhost:5173}") String webUrl,
             Clock clock) {
@@ -57,6 +59,7 @@ public class NotificacionService {
         this.realtimeNotifier = realtimeNotifier;
         this.emailService = emailService;
         this.executor = executor;
+        this.correos = correos;
         // en un listener AFTER_COMMIT la transacción del evento sigue atada al hilo aunque ya hizo commit: sin una
         // nueva, el insert se sumaría a esa y no se guardaría nunca (pasa con el executor sincrónico de los tests)
         this.nueva = new TransactionTemplate(transacciones);
@@ -73,10 +76,20 @@ public class NotificacionService {
 
     private void entregar(Long usuarioId, TipoNotificacion tipo, String titulo, String cuerpo, String enlace,
                           Map<String, Object> datos) {
+        try {
+            entregarYa(usuarioId, tipo, titulo, cuerpo, enlace, datos);
+        } catch (RuntimeException e) {
+            // corre en el executor: sin esto la excepción se perdía sin dejar rastro en el log de la app
+            log.error("No se pudo entregar la notificación {} al usuario {}", tipo, usuarioId, e);
+        }
+    }
+
+    private void entregarYa(Long usuarioId, TipoNotificacion tipo, String titulo, String cuerpo, String enlace,
+                            Map<String, Object> datos) {
         Notificacion notificacion = new Notificacion();
         notificacion.setUsuarioId(usuarioId);
         notificacion.setTipo(tipo);
-        notificacion.setTitulo(titulo);
+        notificacion.setTitulo(recortar(titulo));
         notificacion.setCuerpo(cuerpo);
         notificacion.setEnlace(enlace);
         notificacion.setDatos(datos);
@@ -90,13 +103,21 @@ public class NotificacionService {
             log.warn("No se pudo publicar la notificación {} al usuario {}", detalle.id(), usuarioId, e);
         }
         usuarioRepository.findById(usuarioId).ifPresent(usuario -> {
+            String email = usuario.getEmail();
             String texto = enlace == null ? cuerpo : cuerpo + "\n\nVer en PICA: " + webUrl + enlace;
-            try {
-                emailService.enviarAviso(usuario.getEmail(), titulo, texto);
-            } catch (RuntimeException e) {
-                log.warn("No se pudo mandar por correo la notificación {} a {}", detalle.id(), usuario.getEmail(), e);
-            }
+            correos.execute(() -> {
+                try {
+                    emailService.enviarAviso(email, titulo, texto);
+                } catch (RuntimeException e) {
+                    log.warn("No se pudo mandar por correo la notificación {} al usuario {}", detalle.id(), usuarioId, e);
+                }
+            });
         });
+    }
+
+    /** {@code notificacion.titulo} es VARCHAR(200): un título armado con nombres largos no tiene que perder el aviso. */
+    private static String recortar(String titulo) {
+        return titulo == null || titulo.length() <= 200 ? titulo : titulo.substring(0, 199) + "…";
     }
 
     /** Las del usuario, de la más nueva a la más vieja. Sin {@code leida}, todas; si no, solo las leídas o las otras. */

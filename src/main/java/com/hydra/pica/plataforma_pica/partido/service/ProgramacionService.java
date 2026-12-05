@@ -14,6 +14,7 @@ import com.hydra.pica.plataforma_pica.common.error.ErrorCampo;
 import com.hydra.pica.plataforma_pica.common.error.NoEncontradoException;
 import com.hydra.pica.plataforma_pica.partido.domain.EstadoPartido;
 import com.hydra.pica.plataforma_pica.partido.domain.Partido;
+import com.hydra.pica.plataforma_pica.partido.dto.CheckinPartido.EstadoVentana;
 import com.hydra.pica.plataforma_pica.partido.dto.PartidoDetalle;
 import com.hydra.pica.plataforma_pica.torneo.domain.EstadoTorneo;
 import com.hydra.pica.plataforma_pica.torneo.domain.Torneo;
@@ -37,6 +38,7 @@ public class ProgramacionService {
     private final ResultadoService resultadoService;
     private final TorneoProperties torneoProperties;
     private final TorneoRepository torneoRepository;
+    private final VentanasCheckin ventanas;
     private final Clock clock;
 
     @Transactional
@@ -64,8 +66,9 @@ public class ProgramacionService {
     }
 
     /**
-     * Futura y dentro de las fechas del torneo; sin fecha no se programa (no se desprograma). Con
-     * {@code app.torneos.sin-validar-fechas} (PICA-448), cualquier fecha.
+     * Futura, dentro de las fechas del torneo y con tiempo para hacer el check-in: si con esa fecha la ventana ya
+     * cerró, nadie podría hacerlo y en menos de un minuto el partido se resolvería por ausencia (PICA-537). Sin fecha
+     * no se programa (no se desprograma). Con {@code app.torneos.sin-validar-fechas} (PICA-448), cualquier fecha.
      */
     private void validar(Instant fecha, Torneo torneo, boolean sinValidarFechas) {
         List<ErrorCampo> errores = new ArrayList<>();
@@ -81,6 +84,10 @@ public class ProgramacionService {
         } else if (torneo.getFechaFin() != null && fecha.isAfter(torneo.getFechaFin())) {
             errores.add(new ErrorCampo(CAMPO, ErrorCampo.Codigo.RANGO_INVALIDO,
                     "No puede ser posterior al fin del torneo"));
+        } else if (ventanas.estado(VentanasCheckin.para(torneo, fecha), Instant.now(clock)) == EstadoVentana.CERRADA) {
+            errores.add(new ErrorCampo(CAMPO, ErrorCampo.Codigo.RANGO_INVALIDO, "Con el check-in "
+                    + torneo.getCheckinMinAntes() + " minutos antes, la ventana ya habría cerrado: no daría tiempo a"
+                    + " presentarse"));
         }
         ResultadoService.lanzarSiHay(errores);
     }

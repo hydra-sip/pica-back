@@ -72,6 +72,9 @@ class CalificacionIntegracionTest extends TorneoConGruposBase {
         Long jugador = jugadorDe(inscripciones.get(0));
         jdbc.update("UPDATE torneo SET motivo_cancelacion = 'Lluvia' WHERE id = ?", torneo);
         estado(EstadoTorneo.CANCELADO);
+        // como al cancelarlo de verdad: las confirmadas quedan REINTEGRADA (PICA-540)
+        jdbc.update("UPDATE inscripcion SET estado = 'REINTEGRADA' WHERE torneo_id = ? AND estado = 'CONFIRMADA'",
+                torneo);
 
         CalificacionDetalle calificacion = calificacionService.calificar(organizador, torneo,
                 new CalificacionRequest(jugador, 4, "  Puntual y respetuoso  ", false));
@@ -121,6 +124,20 @@ class CalificacionIntegracionTest extends TorneoConGruposBase {
         assertThat(calificables).extracting(JugadorCalificable::inscripcionId).containsExactlyElementsOf(inscripciones);
         assertThat(calificables.get(0).calificacion().id()).isEqualTo(calificacion.id());
         assertThat(calificables.get(1).calificacion()).isNull();
+    }
+
+    // PICA-540: en un torneo terminado, una REINTEGRADA es de quien rechazó la reprogramación y no jugó; un dado de baja
+    // ya no se muestra (antes salía con jugador: null)
+    @Test
+    void noSonCalificablesQuienSeFueAntesNiLosDadosDeBaja() {
+        List<Long> inscripciones = inscribir(3);
+        jdbc.update("UPDATE inscripcion SET estado = 'REINTEGRADA' WHERE id = ?", inscripciones.get(1));
+        jdbc.update("UPDATE usuario SET eliminado_en = now() WHERE id = ?", jugadorDe(inscripciones.get(2)));
+        estado(EstadoTorneo.FINALIZADO);
+        entityManager.clear();
+
+        assertThat(calificacionService.calificables(organizador, torneo))
+                .extracting(JugadorCalificable::inscripcionId).containsExactly(inscripciones.get(0));
     }
 
     private Long jugadorDe(Long inscripcion) {

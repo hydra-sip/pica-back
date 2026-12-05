@@ -127,11 +127,13 @@ public class BracketService {
             throw new ConflictoException(CodigoError.TORNEO_NO_EDITABLE,
                     "El torneo " + torneoId + " está " + torneo.getEstado() + ": el bracket ya no se regenera");
         }
-        if (juegaRepository.existsByPartidoTorneoIdAndPuntajeIsNotNull(torneoId)) {
-            throw new ConflictoException(CodigoError.BRACKET_CON_RESULTADOS,
-                    "El torneo " + torneoId + " ya tiene resultados cargados: el bracket no se regenera");
+        if (partidoRepository.conActividad(torneoId)) {
+            throw new ConflictoException(CodigoError.BRACKET_CON_RESULTADOS, "El torneo " + torneoId
+                    + " ya tiene partidos con check-in, ausencias o resultados: el bracket no se regenera");
         }
         String anterior = torneo.getSemillaBracket();
+        // los pronósticos eran de los cruces que se van: se borran con ellos, como al descartar la llave
+        pronosticoRepository.borrarDelTorneo(torneoId);
         juegaRepository.borrarDelTorneo(torneoId);
         partidoRepository.borrarDelTorneo(torneoId);
         sortear(torneo, organizadorId, anterior);
@@ -142,15 +144,16 @@ public class BracketService {
     /**
      * Deshace la llave, y con fase de grupos también los grupos, al reprogramar el torneo (CR-01): se borran los
      * partidos con sus lados y pronósticos, y el torneo queda sin semilla, como antes de generarla. Igual que
-     * regenerar, solo sin resultados cargados; si no, 409 BRACKET_CON_RESULTADOS. Corre dentro de la transacción de
+     * regenerar, solo si ningún partido tuvo actividad ({@link PartidoRepository#conActividad}); si no, 409
+     * BRACKET_CON_RESULTADOS. Corre dentro de la transacción de
      * quien lo llama, con la fila del torneo bloqueada.
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public void descartar(Torneo torneo) {
         Long torneoId = torneo.getId();
-        if (juegaRepository.existsByPartidoTorneoIdAndPuntajeIsNotNull(torneoId)) {
-            throw new ConflictoException(CodigoError.BRACKET_CON_RESULTADOS,
-                    "El torneo " + torneoId + " ya tiene resultados cargados: la llave no se descarta");
+        if (partidoRepository.conActividad(torneoId)) {
+            throw new ConflictoException(CodigoError.BRACKET_CON_RESULTADOS, "El torneo " + torneoId
+                    + " ya tiene partidos con check-in, ausencias o resultados: la llave no se descarta");
         }
         pronosticoRepository.borrarDelTorneo(torneoId);
         juegaRepository.borrarDelTorneo(torneoId);

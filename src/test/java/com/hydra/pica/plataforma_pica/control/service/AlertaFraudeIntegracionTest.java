@@ -281,6 +281,39 @@ class AlertaFraudeIntegracionTest {
         });
     }
 
+    // PICA-549: antes la pasada diaria volvía a contar las mismas 2 cancelaciones y abría otra alerta igual cada día
+    @Test
+    @DisplayName("Regla 3: revisada la alerta, lo ya revisado no la vuelve a abrir; hacen falta otras 2 cancelaciones")
+    void unaAlertaDeCancelacionesRevisadaNoSeVuelveAAbrirConLasMismas() {
+        Long torneo1 = crearTorneoAbierto(organizador.getId(), "Torneo Revisado 1");
+        Long torneo2 = crearTorneoAbierto(organizador.getId(), "Torneo Revisado 2");
+        Long torneo3 = crearTorneoAbierto(organizador.getId(), "Torneo Revisado 3");
+        Long torneo4 = crearTorneoAbierto(organizador.getId(), "Torneo Revisado 4");
+        cancelacionTorneoService.cancelar(organizador.getId(), torneo1, new SolicitudCancelacion("Motivo 1", List.of()));
+        cancelacionTorneoService.cancelar(organizador.getId(), torneo2, new SolicitudCancelacion("Motivo 2", List.of()));
+        entityManager.flush();
+        assertThat(deteccionFraudeService.evaluarCancelacionesOrganizador(torneo2)).isTrue();
+        // las dos cancelaciones fueron hace 2 horas y soporte revisó la alerta hace 1
+        jdbc.update("UPDATE cancelacion SET creado_en = now() - interval '2 hours' WHERE torneo_id IN (?, ?)",
+                torneo1, torneo2);
+        jdbc.update("""
+                UPDATE alerta_fraude SET estado = 'REVISADA', revisada_por = ?, revisada_en = now() - interval '1 hour',
+                                         nota = 'Lluvia las dos veces'""", soporte.getId());
+        entityManager.clear();
+
+        assertThat(deteccionFraudeService.evaluarCancelacionesOrganizador(torneo2)).isFalse();
+        cancelacionTorneoService.cancelar(organizador.getId(), torneo3, new SolicitudCancelacion("Motivo 3", List.of()));
+        entityManager.flush();
+        assertThat(deteccionFraudeService.evaluarCancelacionesOrganizador(torneo3)).isFalse();
+        cancelacionTorneoService.cancelar(organizador.getId(), torneo4, new SolicitudCancelacion("Motivo 4", List.of()));
+        entityManager.flush();
+        assertThat(deteccionFraudeService.evaluarCancelacionesOrganizador(torneo4)).isTrue();
+
+        assertThat(alertaFraudeRepository.findAll()).hasSize(2)
+                .filteredOn(a -> a.getEstado() == EstadoAlertaFraude.PENDIENTE)
+                .singleElement().satisfies(a -> assertThat(a.getDatos()).containsEntry("torneosCancelados", 2));
+    }
+
     @Test
     @DisplayName("Regla 4 (OBJECIONES_ABUSIVAS): debajo del mínimo no alerta; al alcanzar umbral sí")
     void reglaObjecionesAbusivas() {

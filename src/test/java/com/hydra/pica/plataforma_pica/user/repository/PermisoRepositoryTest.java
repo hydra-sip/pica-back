@@ -140,7 +140,7 @@ class PermisoRepositoryTest {
         entityManager.clear();
         assertThat(permisoRepository.findCodigosByUsuarioId(usuario.getId())).containsExactlyInAnyOrder(
                 "CANCELACION_REVISAR", "RECLAMO_RESOLVER", "AUDITORIA_VER", "USUARIO_VER", "USUARIO_BLOQUEAR",
-                "ALERTA_FRAUDE_REVISAR", "PERSONA_VER");
+                "ALERTA_FRAUDE_REVISAR", "RIFA_ADMINISTRAR", "PERSONA_VER");
 
         soporte = rolRepository.findByNombre("SOPORTE").orElseThrow();
         soporte.setEliminadoEn(Instant.now());

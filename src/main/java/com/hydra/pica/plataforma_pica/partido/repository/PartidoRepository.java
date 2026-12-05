@@ -140,6 +140,27 @@ public interface PartidoRepository extends JpaRepository<Partido, Long> {
     List<Partido> abiertosDe(@Param("torneoId") Long torneoId, @Param("usuarioId") Long usuarioId,
                              @Param("cerrados") Collection<EstadoPartido> cerrados);
 
+    /**
+     * Si algún partido del torneo ya tuvo algo que no se puede borrar con la llave: un resultado, un check-in, una
+     * ausencia (WALKOVER), evidencia, una objeción, una sanción, fair play o quiénes jugaron. Los pronósticos no
+     * cuentan: se borran con la llave. Sin esto, regenerar o descartar chocaba con las FK y daba 500 (PICA-538).
+     */
+    @Query(value = """
+            SELECT EXISTS (SELECT 1 FROM partido p
+                           WHERE p.torneo_id = :torneoId
+                             AND (p.estado = 'WALKOVER' OR p.resultado_cargado_por IS NOT NULL))
+                OR EXISTS (SELECT 1 FROM juega j JOIN partido p ON p.id = j.partido_id
+                           WHERE p.torneo_id = :torneoId AND (j.puntaje IS NOT NULL OR j.checkin_en IS NOT NULL))
+                OR EXISTS (SELECT 1 FROM evidencia e JOIN partido p ON p.id = e.partido_id WHERE p.torneo_id = :torneoId)
+                OR EXISTS (SELECT 1 FROM objecion o JOIN partido p ON p.id = o.partido_id WHERE p.torneo_id = :torneoId)
+                OR EXISTS (SELECT 1 FROM sancion s JOIN partido p ON p.id = s.partido_id WHERE p.torneo_id = :torneoId)
+                OR EXISTS (SELECT 1 FROM fair_play_evento f JOIN partido p ON p.id = f.partido_id
+                           WHERE p.torneo_id = :torneoId)
+                OR EXISTS (SELECT 1 FROM usuario_equipo_partido u JOIN partido p ON p.id = u.partido_id
+                           WHERE p.torneo_id = :torneoId)
+            """, nativeQuery = true)
+    boolean conActividad(@Param("torneoId") Long torneoId);
+
     /** Para regenerar el bracket; antes hay que borrar los lados ({@link JuegaRepository#borrarDelTorneo}). */
     @Modifying(flushAutomatically = true)
     @Query("delete from Partido p where p.torneo.id = :torneoId")

@@ -30,6 +30,9 @@ public record SolicitudCobro(
         String descripcion,
         Long rifaId) {
 
+    /** {@code referencia_externa} es VARCHAR(100) y el cobro le antepone "pago-" o "sim-". */
+    static final int LARGO_MAXIMO_CLAVE = 95;
+
     private static final Set<TipoMovimiento> TIPOS_DE_PAGO =
             Set.of(TipoMovimiento.INSCRIPCION, TipoMovimiento.COMPRA_NUMERO, TipoMovimiento.COMISION,
                     TipoMovimiento.PAGO_SERVICIO);
@@ -52,8 +55,8 @@ public record SolicitudCobro(
         if (tipo == TipoMovimiento.INSCRIPCION && inscripcionId == null) {
             throw new IllegalArgumentException("Una INSCRIPCION necesita su inscripción");
         }
-        if (claveIdempotencia == null || claveIdempotencia.isBlank() || claveIdempotencia.length() > 64) {
-            throw new IllegalArgumentException("La clave de idempotencia va de 1 a 64 caracteres");
+        if (claveIdempotencia == null || claveIdempotencia.isBlank() || claveIdempotencia.length() > LARGO_MAXIMO_CLAVE) {
+            throw new IllegalArgumentException("La clave de idempotencia va de 1 a " + LARGO_MAXIMO_CLAVE + " caracteres");
         }
     }
 }
