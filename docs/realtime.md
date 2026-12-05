@@ -142,6 +142,8 @@ Notifica ventas de números de una rifa y su acumulado actual.
 
 #### Tipos de evento (`tipo`):
 - `NUMEROS_VENDIDOS`: Compra confirmada de uno o más números.
+- `NUMEROS_RESERVADOS`: Alguien reservó números (PICA-553): trae los `numeros`, sin decir quién; `cantidadVendidos` y el pozo van en null porque una reserva no los cambia. La grilla de los demás se vuelve a pedir.
+- `RESERVA_CANCELADA`: Alguien canceló su reserva (PICA-553) y los números volvieron a estar libres; `numeros` va vacío.
 - `ESTADO_CAMBIADO`: Cambio de estado de la rifa (ej. `EN_VENTA` $\to$ `SORTEADA`).
 - `SYNC`: Snapshot de la rifa tras suscripción o reconexión.
 
