@@ -24,11 +24,15 @@ public class VentanasCheckin {
 
     /** Null si el torneo no la configuró o el partido no tiene fecha. */
     public static VentanaCheckin de(Partido partido) {
-        Torneo torneo = partido.getTorneo();
-        if (partido.getFechaProgramada() == null || torneo.getCheckinMinAntes() == null) {
+        return para(partido.getTorneo(), partido.getFechaProgramada());
+    }
+
+    /** La que tendría un partido del torneo jugado en {@code fecha}. Null si el torneo no la configuró o no hay fecha. */
+    public static VentanaCheckin para(Torneo torneo, Instant fecha) {
+        if (fecha == null || torneo.getCheckinMinAntes() == null) {
             return null;
         }
-        Instant abreEn = partido.getFechaProgramada().minus(Duration.ofMinutes(torneo.getCheckinMinAntes()));
+        Instant abreEn = fecha.minus(Duration.ofMinutes(torneo.getCheckinMinAntes()));
         return new VentanaCheckin(abreEn, abreEn.plus(Duration.ofMinutes(torneo.getCheckinDuracionMin())));
     }
 
