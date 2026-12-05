@@ -2196,7 +2196,9 @@ paths:
         cerrada, o en curso. Sin gastos se aprueba sola (`estado` AUTOMATICA): el torneo pasa a CANCELADO con el
         motivo, las inscripciones confirmadas a REINTEGRADA y las que no terminaron de pagar a CANCELADA, la custodia
         queda REINTEGRADA y cada billetera que pagó recupera todo lo que pagó (inscripción y gastos administrativos)
-        con un movimiento REINTEGRO, y un mail que lo dice. Con gastos queda en revisión (`estado` EN_REVISION, `reintegrado` 0): el torneo
+        con un movimiento REINTEGRO, y un mail que lo dice. Lo que sus rifas aportaban al pozo vuelve a los
+        compradores de cada rifa, en proporción a lo que pagó cada uno por sus números (REINTEGRO), al cancelarse si la
+        rifa ya se liquidó o al liquidarse la rifa si no. Con gastos queda en revisión (`estado` EN_REVISION, `reintegrado` 0): el torneo
         pasa a CANCELACION_EN_REVISION con el motivo, la plata sigue en custodia y las inscripciones no cambian hasta
         que soporte decida; no se puede editar ni volver a enviar. Mientras tanto se bloquea lo mismo que con
         CANCELADO: pronósticos (409 `PRONOSTICO_FUERA_DE_VENTANA`), árbitros y designaciones (409
