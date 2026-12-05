@@ -21,7 +21,6 @@ import com.hydra.pica.plataforma_pica.common.config.RifaConfig.RifaProperties;
 import com.hydra.pica.plataforma_pica.common.error.ApiException;
 import com.hydra.pica.plataforma_pica.common.error.CodigoError;
 import com.hydra.pica.plataforma_pica.control.service.BloqueoService;
-import com.hydra.pica.plataforma_pica.rifa.domain.EstadoNumero;
 import com.hydra.pica.plataforma_pica.rifa.domain.EstadoRifa;
 import com.hydra.pica.plataforma_pica.rifa.domain.Numero;
 import com.hydra.pica.plataforma_pica.rifa.domain.Rifa;
@@ -145,7 +144,7 @@ class RifaPublicaServiceTest {
         rifa.setEstado(EstadoRifa.CERRADA);
         rifa.setListaSelladaEn(AHORA);
         rifa.setVersionSorteo(2);
-        when(numeroRepository.findByIdRifaIdAndEstado(10L, EstadoNumero.VENDIDO)).thenReturn(vendidos);
+        when(numeroRepository.vendidosConComprador(10L)).thenReturn(vendidos);
 
         List<LineaListaSellada> lista = rifaPublicaService.listaSellada(10L);
 
@@ -162,7 +161,7 @@ class RifaPublicaServiceTest {
         rifa.setListaSelladaEn(AHORA);
         rifa.setVersionSorteo(1);
         when(rifaRepository.findByIdAndEliminadoEnIsNull(10L)).thenReturn(Optional.of(rifa));
-        when(numeroRepository.findByIdRifaIdAndEstado(10L, EstadoNumero.VENDIDO))
+        when(numeroRepository.vendidosConComprador(10L))
                 .thenReturn(List.of(vendido(5, "R10-AAA", 9L)));
 
         assertThat(rifaPublicaService.listaSellada(10L)).containsExactly(new LineaListaSellada(5, "R10-AAA", null));
