@@ -4,7 +4,9 @@ import java.math.BigDecimal;
 
 import com.hydra.pica.plataforma_pica.partido.dto.BracketTorneo;
 import com.hydra.pica.plataforma_pica.inscripcion.event.InscripcionPagada;
+import com.hydra.pica.plataforma_pica.partido.event.CheckinHecho;
 import com.hydra.pica.plataforma_pica.partido.event.PartidoSinPresentes;
+import com.hydra.pica.plataforma_pica.partido.event.ResultadoCargado;
 import com.hydra.pica.plataforma_pica.partido.event.ResultadoConfirmado;
 import com.hydra.pica.plataforma_pica.partido.event.ResultadoObjetado;
 import com.hydra.pica.plataforma_pica.partido.service.BracketService;
@@ -76,6 +78,25 @@ public class RealtimeEventListener {
         );
 
         realtimeNotifier.publicarTorneo(evento.torneoId(), mensaje);
+    }
+
+    /** Se cargó un resultado: el rival lo ve para aceptarlo u objetarlo sin recargar la página. */
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void onResultadoCargado(ResultadoCargado evento) {
+        publicarDelPartido("RESULTADO_CARGADO", evento.torneoId(), evento.partidoId());
+    }
+
+    /** Un lado hizo check-in: el rival lo ve y, con los dos presentes, puede cargar el resultado. */
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void onCheckinHecho(CheckinHecho evento) {
+        publicarDelPartido("CHECKIN_HECHO", evento.torneoId(), evento.partidoId());
+    }
+
+    private void publicarDelPartido(String tipo, Long torneoId, Long partidoId) {
+        log.info("{} en el partido {} del torneo {}", tipo, partidoId, torneoId);
+        realtimeNotifier.publicarTorneo(torneoId, new EventoTorneoMessage(tipo, torneoId,
+                obtenerEstadoTorneo(torneoId), partidoId, null, false, obtenerBracket(torneoId),
+                pozoTorneoService.calcularPozo(torneoId)));
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)

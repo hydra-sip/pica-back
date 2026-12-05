@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 import com.hydra.pica.plataforma_pica.common.config.PartidoConfig.PartidoProperties;
 import com.hydra.pica.plataforma_pica.common.error.ApiException;
@@ -26,6 +27,7 @@ import com.hydra.pica.plataforma_pica.partido.domain.Partido;
 import com.hydra.pica.plataforma_pica.partido.dto.ObjecionRequest;
 import com.hydra.pica.plataforma_pica.partido.dto.PartidoDetalle;
 import com.hydra.pica.plataforma_pica.partido.dto.ResultadoRequest;
+import com.hydra.pica.plataforma_pica.partido.event.ResultadoCargado;
 import com.hydra.pica.plataforma_pica.partido.event.ResultadoObjetado;
 import com.hydra.pica.plataforma_pica.partido.repository.EvidenciaRepository;
 import com.hydra.pica.plataforma_pica.partido.repository.JuegaRepository;
@@ -44,8 +46,9 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <ul>
  * <li>Lo carga el capitán de uno de los dos lados: el jugador inscripto o el capitán del equipo.</li>
- * <li>Solo con el partido en juego: el torneo en curso, los dos rivales definidos y el resultado sin cargar. El
- * check-in (HU-308) no es requisito: PROGRAMADO también cuenta como en juego.</li>
+ * <li>Solo con el partido en juego: el torneo en curso, los dos rivales definidos y el resultado sin cargar. Si el
+ * partido tiene ventana de check-in (HU-308), recién con los dos lados presentes (EN_JUEGO); sin ventana, PROGRAMADO
+ * también cuenta como en juego.</li>
  * <li>El empate depende de la disciplina ({@link DefinicionEmpate}, PICA-495): en tenis, pádel, vóley y básquet no hay;
  * en el resto, en la llave se define por penales o por desempate, que no pueden empatar, y en la fase de grupos (CR-02)
  * se puede empatar.</li>
@@ -54,7 +57,7 @@ import org.springframework.transaction.annotation.Transactional;
  * <li>Lo acepta el capitán del otro lado, el que no lo cargó. Si nadie lo objeta (HU-302) en el plazo, se confirma
  * solo ({@link ConfirmacionAutomatica}). En los dos casos el partido queda CONFIRMADO y el ganador avanza
  * ({@link AvanceLlave}).</li>
- * <li>Si lo objeta, queda OBJETADO hasta que el árbitro lo resuelva (HU-304).</li>
+ * <li>Si lo objeta, con otro resultado, queda OBJETADO hasta que el árbitro lo resuelva (HU-304).</li>
  * </ul>
  */
 @Service
@@ -80,6 +83,10 @@ public class ResultadoService {
         List<Juega> lados = juegaRepository.delPartido(partidoId);
         Juega mio = Partidos.exigirCapitan(lados, usuarioId, partidoId);
         Partidos.exigirEnJuego(partido, lados, "le carga resultado");
+        if (VentanasCheckin.de(partido) != null && partido.getEstado() != EstadoPartido.EN_JUEGO) {
+            throw new ConflictoException(CodigoError.CHECKIN_PENDIENTE, "El partido " + partidoId
+                    + " tiene check-in: el resultado se carga cuando los dos lados confirmaron su presencia");
+        }
         validar(partido, request);
 
         fijarMarcador(lados, request.puntajeLocal(), request.puntajeVisitante(), request.penalesLocal(),
@@ -97,6 +104,7 @@ public class ResultadoService {
         detalle.put("penalesLocal", request.penalesLocal());
         detalle.put("penalesVisitante", request.penalesVisitante());
         auditar(partido, usuarioId, detalle);
+        eventos.publishEvent(new ResultadoCargado(partido.getTorneo().getId(), partidoId));
         return partidoService.detalle(partido, usuarioId);
     }
 
@@ -124,6 +132,10 @@ public class ResultadoService {
         if (!partido.getObjecionVenceEn().isAfter(Instant.now(clock))) {
             throw new ConflictoException(CodigoError.PLAZO_OBJECION_VENCIDO,
                     "Venció el plazo para objetar el resultado del partido " + partidoId);
+        }
+        if (mismoMarcador(lados, request)) {
+            throw new ConflictoException(CodigoError.OBJECION_MISMO_RESULTADO, "El partido " + partidoId
+                    + " ya tiene ese resultado: si coincide, se acepta");
         }
         List<ErrorCampo> errores = erroresDelMarcador(partido, request.puntajeLocal(), request.puntajeVisitante(),
                 request.penalesLocal(), request.penalesVisitante());
@@ -272,6 +284,16 @@ public class ResultadoService {
                 || (puntajeLocal == puntajeVisitante && penalesLocal > penalesVisitante);
         local.setEsGanador(ganaLocal);
         visitante.setEsGanador(!ganaLocal);
+    }
+
+    /** Si lo que propone la objeción es lo que ya está cargado, penales incluidos. */
+    private static boolean mismoMarcador(List<Juega> lados, ObjecionRequest request) {
+        Juega local = Partidos.lado(lados, Lado.LOCAL).orElseThrow();
+        Juega visitante = Partidos.lado(lados, Lado.VISITANTE).orElseThrow();
+        return Objects.equals(local.getPuntaje(), request.puntajeLocal())
+                && Objects.equals(visitante.getPuntaje(), request.puntajeVisitante())
+                && Objects.equals(local.getPenales(), request.penalesLocal())
+                && Objects.equals(visitante.getPenales(), request.penalesVisitante());
     }
 
     static void lanzarSiHay(List<ErrorCampo> errores) {

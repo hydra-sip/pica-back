@@ -97,6 +97,8 @@ Notifica eventos que alteran el desarrollo de un torneo (bracket, estado y pozo 
 
 #### Tipos de evento (`tipo`):
 - `RESULTADO_CONFIRMADO`: Se confirmó el resultado de un partido y avanzó la llave del bracket.
+- `RESULTADO_CARGADO`: Un capitán cargó el resultado (PICA-551): el partido vuelve a pedirse y el rival ve para aceptarlo u objetarlo.
+- `CHECKIN_HECHO`: Un lado hizo check-in (PICA-551): la sala de check-in del partido se actualiza y, con los dos presentes, aparece la carga del resultado.
 - `RESULTADO_OBJETADO`: Un resultado fue objetado y el bracket volvió a su estado previo.
 - `PARTIDO_SIN_PRESENTES`: Al vencer la ventana de check-in no se presentó ninguno de los dos (HU-309): el partido quedó sin fecha o descalificaron a los dos, según el criterio del torneo. Un walkover y un pase directo llegan como `RESULTADO_CONFIRMADO`.
 - `ESTADO_CAMBIADO`: Cambió el estado del torneo (ej. `INSCRIPCION_CERRADA` $\to$ `EN_CURSO` $\to$ `FINALIZADO`).
