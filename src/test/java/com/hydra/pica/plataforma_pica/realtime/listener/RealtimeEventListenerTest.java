@@ -9,7 +9,9 @@ import java.util.stream.Stream;
 import com.hydra.pica.plataforma_pica.partido.dto.BracketTorneo;
 import com.hydra.pica.plataforma_pica.partido.event.ResultadoConfirmado;
 import com.hydra.pica.plataforma_pica.inscripcion.event.InscripcionPagada;
+import com.hydra.pica.plataforma_pica.partido.event.CheckinHecho;
 import com.hydra.pica.plataforma_pica.partido.event.PartidoSinPresentes;
+import com.hydra.pica.plataforma_pica.partido.event.ResultadoCargado;
 import com.hydra.pica.plataforma_pica.partido.event.ResultadoObjetado;
 import com.hydra.pica.plataforma_pica.partido.service.BracketService;
 import com.hydra.pica.plataforma_pica.realtime.dto.EventoRifaMessage;
@@ -23,6 +25,7 @@ import com.hydra.pica.plataforma_pica.rifa.domain.EstadoReclamo;
 import com.hydra.pica.plataforma_pica.rifa.event.FondosReclamoLiberados;
 import com.hydra.pica.plataforma_pica.rifa.event.NumerosVendidos;
 import com.hydra.pica.plataforma_pica.rifa.event.ReclamoRifaResuelto;
+import com.hydra.pica.plataforma_pica.rifa.event.ReservaRifaCambiada;
 import com.hydra.pica.plataforma_pica.rifa.event.RifaCancelada;
 import com.hydra.pica.plataforma_pica.rifa.event.RifaSorteada;
 import com.hydra.pica.plataforma_pica.rifa.event.VentaRifaCerrada;
@@ -51,7 +54,9 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -245,6 +250,36 @@ class RealtimeEventListenerTest {
         EventoTorneoMessage msg = captor.getValue();
         assertThat(msg.tipo()).isEqualTo("RESULTADO_OBJETADO");
         assertThat(msg.partidoId()).isEqualTo(10L);
+    }
+
+    @Test
+    @DisplayName("La carga del resultado y el check-in se publican en /topic/torneos/{id} para el rival")
+    void cargaDeResultadoYCheckinPublicanEnTopic() {
+        when(torneoRepository.findById(1L)).thenReturn(Optional.of(torneo));
+        when(bracketService.ver(1L)).thenReturn(bracket);
+        when(pozoTorneoService.calcularPozo(1L)).thenReturn(new BigDecimal("50000.00"));
+
+        listener.onCheckinHecho(new CheckinHecho(1L, 10L, 5L));
+        listener.onResultadoCargado(new ResultadoCargado(1L, 10L));
+
+        ArgumentCaptor<EventoTorneoMessage> captor = ArgumentCaptor.forClass(EventoTorneoMessage.class);
+        verify(realtimeNotifier, times(2)).publicarTorneo(eq(1L), captor.capture());
+        assertThat(captor.getAllValues()).extracting(EventoTorneoMessage::tipo, EventoTorneoMessage::partidoId,
+                        EventoTorneoMessage::bracket)
+                .containsExactly(tuple("CHECKIN_HECHO", 10L, bracket), tuple("RESULTADO_CARGADO", 10L, bracket));
+    }
+
+    @Test
+    @DisplayName("Reservar y cancelar una reserva se publican en /topic/rifas/{id} sin consultar la base")
+    void reservaYCancelacionPublicanEnTopicRifas() {
+        listener.onReservaRifaCambiada(new ReservaRifaCambiada(5L, 1L, EstadoRifa.EN_VENTA, List.of(7, 8), false));
+        listener.onReservaRifaCambiada(new ReservaRifaCambiada(5L, 1L, EstadoRifa.EN_VENTA, List.of(), true));
+
+        ArgumentCaptor<EventoRifaMessage> captor = ArgumentCaptor.forClass(EventoRifaMessage.class);
+        verify(realtimeNotifier, times(2)).publicarRifa(eq(5L), captor.capture());
+        assertThat(captor.getAllValues()).extracting(EventoRifaMessage::tipo, EventoRifaMessage::numeros)
+                .containsExactly(tuple("NUMEROS_RESERVADOS", List.of(7, 8)), tuple("RESERVA_CANCELADA", List.of()));
+        verifyNoInteractions(rifaRepository, numeroRepository, torneoRepository);
     }
 
     @Test

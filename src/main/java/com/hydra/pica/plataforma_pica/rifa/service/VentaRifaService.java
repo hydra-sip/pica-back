@@ -32,6 +32,7 @@ import com.hydra.pica.plataforma_pica.rifa.domain.Ticket;
 import com.hydra.pica.plataforma_pica.rifa.dto.ReservaRifa;
 import com.hydra.pica.plataforma_pica.rifa.dto.VentaRifaResultado;
 import com.hydra.pica.plataforma_pica.rifa.event.NumerosVendidos;
+import com.hydra.pica.plataforma_pica.rifa.event.ReservaRifaCambiada;
 import com.hydra.pica.plataforma_pica.rifa.repository.NumeroRepository;
 import com.hydra.pica.plataforma_pica.rifa.repository.RifaRepository;
 import com.hydra.pica.plataforma_pica.rifa.repository.TicketRepository;
@@ -88,6 +89,7 @@ public class VentaRifaService {
         Rifa rifa = buscarEnVenta(usuarioId, rifaId, ahora);
         exigirTope(numeros);
         List<Integer> elegidos = validarNumeros(rifa, numeros);
+        Long torneoId = rifa.getTorneo() != null ? rifa.getTorneo().getId() : null;
 
         // los pedidos del mismo usuario van de a uno: cada uno reemplaza la reserva del anterior en vez de sumarse
         usuarioRepository.bloquear(usuarioId);
@@ -111,6 +113,8 @@ public class VentaRifaService {
             throw noDisponibles(elegidos);
         }
 
+        eventos.publishEvent(new ReservaRifaCambiada(rifaId, torneoId, EstadoRifa.EN_VENTA, elegidos, false));
+
         BigDecimal monto = rifa.getPrecioNumero().multiply(BigDecimal.valueOf(elegidos.size()));
         BigDecimal gastos = GastosAdministrativos.monto(monto, rifa.getPctGastosAdministrativos());
         return new ReservaRifa(rifaId, elegidos, rifa.getPrecioNumero(), monto, rifa.getPctGastosAdministrativos(),
@@ -120,8 +124,12 @@ public class VentaRifaService {
     /** Libera los números que el usuario tiene reservados en la rifa; sin reserva no hace nada. */
     @Transactional
     public void cancelarReserva(Long usuarioId, Long rifaId) {
-        buscarPublica(rifaId);
-        numeroRepository.liberarDelUsuario(rifaId, usuarioId);
+        Rifa rifa = buscarPublica(rifaId);
+        Long torneoId = rifa.getTorneo() != null ? rifa.getTorneo().getId() : null;
+        EstadoRifa estado = rifa.getEstado();
+        if (numeroRepository.liberarDelUsuario(rifaId, usuarioId) > 0) {
+            eventos.publishEvent(new ReservaRifaCambiada(rifaId, torneoId, estado, List.of(), true));
+        }
     }
 
     /**

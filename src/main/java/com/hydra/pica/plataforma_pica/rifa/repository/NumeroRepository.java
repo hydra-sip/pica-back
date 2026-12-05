@@ -21,6 +21,14 @@ public interface NumeroRepository extends JpaRepository<Numero, NumeroId>, JpaSp
 
     List<Numero> findByIdRifaIdAndEstado(Long rifaId, EstadoNumero estado);
 
+    /**
+     * Los vendidos de la rifa con su ticket y el comprador, para la lista sellada, el sello y el sorteo: de a uno era una
+     * consulta por ticket y otra por comprador (PICA-554).
+     */
+    @Query("SELECT n FROM Numero n JOIN FETCH n.ticket t JOIN FETCH t.comprador WHERE n.id.rifaId = :rifaId"
+            + " AND n.estado = com.hydra.pica.plataforma_pica.rifa.domain.EstadoNumero.VENDIDO")
+    List<Numero> vendidosConComprador(@Param("rifaId") Long rifaId);
+
     List<Numero> findByIdRifaIdAndIdNumeroIn(Long rifaId, Collection<Integer> numeros);
 
     /** Todos los que tienen fila (vendidos, reservados y reintegrados), en orden: los demás están libres. */
@@ -28,6 +36,10 @@ public interface NumeroRepository extends JpaRepository<Numero, NumeroId>, JpaSp
 
     /** Los de un ticket, para devolver el mismo comprobante a una compra repetida (HU-403). */
     List<Numero> findByTicketIdOrderByIdNumero(Long ticketId);
+
+    /** Los de varios tickets en una consulta, de menor a mayor (PICA-554). */
+    @Query("SELECT n FROM Numero n WHERE n.ticket.id IN :ticketIds ORDER BY n.id.numero")
+    List<Numero> deLosTickets(@Param("ticketIds") Collection<Long> ticketIds);
 
     /**
      * Los números elegidos bloqueados hasta el fin de la transacción, para que dos compras de los mismos números no se

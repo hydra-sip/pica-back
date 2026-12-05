@@ -61,6 +61,8 @@ public interface RifaRepository extends JpaRepository<Rifa, Long> {
             + "and r.eliminadoEn is null and r.sorteadaEn <= :ahora order by r.sorteadaEn, r.id")
     List<Long> paraSortear(@Param("ahora") Instant ahora);
 
+    /** Con el torneo, como las demás páginas: la respuesta muestra su nombre (PICA-554). */
+    @EntityGraph(attributePaths = "torneo")
     Page<Rifa> findByEstadoInAndEliminadoEnIsNull(Collection<EstadoRifa> estados, Pageable pageable);
 
     /**
