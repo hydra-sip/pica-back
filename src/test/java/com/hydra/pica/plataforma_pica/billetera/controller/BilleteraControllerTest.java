@@ -186,6 +186,43 @@ class BilleteraControllerTest {
         verifyNoInteractions(cargaService);
     }
 
+    // PICA-544: con la clave, la referencia es fija por usuario y un reintento no acredita dos veces
+    @Test
+    @WithMockUser
+    void conIdempotencyKeyLaReferenciaSaleDeLaClaveYDelUsuario() throws Exception {
+        when(currentUserProvider.getCurrentUserId()).thenReturn(Optional.of(USUARIO_ID));
+        Movimiento mov = new Movimiento();
+        mov.setBilletera(new Billetera());
+        mov.setTipo(TipoMovimiento.CARGA);
+        mov.setMonto(new BigDecimal("5000.00"));
+        mov.setEstado(EstadoMovimiento.CONFIRMADO);
+        when(cargaService.acreditar(eq(USUARIO_ID), eq(new BigDecimal("5000.00")), any(), any())).thenReturn(mov);
+
+        mockMvc.perform(post("/api/v1/billetera/cargas")
+                        .header("Idempotency-Key", "carga-1")
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"monto\": 5000.00}"))
+                .andExpect(status().isCreated());
+
+        verify(cargaService).acreditar(eq(USUARIO_ID), eq(new BigDecimal("5000.00")),
+                eq("sim-carga-u" + USUARIO_ID + "-carga-1"), any());
+    }
+
+    @Test
+    @WithMockUser
+    void unaIdempotencyKeyDeMasDe64CaracteresEsInvalida() throws Exception {
+        when(currentUserProvider.getCurrentUserId()).thenReturn(Optional.of(USUARIO_ID));
+
+        mockMvc.perform(post("/api/v1/billetera/cargas")
+                        .header("Idempotency-Key", "k".repeat(65))
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"monto\": 5000.00}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errores[0].campo").value("Idempotency-Key"));
+
+        verifyNoInteractions(cargaService);
+    }
+
     @Test
     void sinSesionNoSeIniciaUnaCarga() throws Exception {
         mockMvc.perform(post("/api/v1/billetera/cargas/cripto")

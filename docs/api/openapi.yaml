@@ -1629,8 +1629,16 @@ paths:
       x-jira: PICA-318
       x-owner: Salvador
       description: >-
-        Carga saldo en la billetera virtual del usuario autenticado. Acredita el monto de forma idempotente
-        por referencia externa, soportando concurrencia y reintentos automáticos.
+        Carga saldo en la billetera virtual del usuario autenticado. Con `Idempotency-Key`, un reintento con la
+        misma clave (por ejemplo, después de un timeout) devuelve la misma carga sin acreditar de nuevo; la misma
+        clave con otro monto da 409 `CLAVE_IDEMPOTENCIA_USADA`. Sin la clave, cada pedido es una carga nueva. 400
+        `VALIDACION` con `LONGITUD` en `Idempotency-Key` si pasa de 64 caracteres.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema: {type: string, minLength: 1, maxLength: 64}
+          description: Una por carga (por ejemplo, un UUID); repetirla devuelve la misma carga
       requestBody:
         required: true
         content:
