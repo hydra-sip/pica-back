@@ -25,6 +25,7 @@ import com.hydra.pica.plataforma_pica.rifa.domain.EstadoReclamo;
 import com.hydra.pica.plataforma_pica.rifa.event.FondosReclamoLiberados;
 import com.hydra.pica.plataforma_pica.rifa.event.NumerosVendidos;
 import com.hydra.pica.plataforma_pica.rifa.event.ReclamoRifaResuelto;
+import com.hydra.pica.plataforma_pica.rifa.event.ReservaRifaCambiada;
 import com.hydra.pica.plataforma_pica.rifa.event.RifaCancelada;
 import com.hydra.pica.plataforma_pica.rifa.event.RifaSorteada;
 import com.hydra.pica.plataforma_pica.rifa.event.VentaRifaCerrada;
@@ -266,6 +267,19 @@ class RealtimeEventListenerTest {
         assertThat(captor.getAllValues()).extracting(EventoTorneoMessage::tipo, EventoTorneoMessage::partidoId,
                         EventoTorneoMessage::bracket)
                 .containsExactly(tuple("CHECKIN_HECHO", 10L, bracket), tuple("RESULTADO_CARGADO", 10L, bracket));
+    }
+
+    @Test
+    @DisplayName("Reservar y cancelar una reserva se publican en /topic/rifas/{id} sin consultar la base")
+    void reservaYCancelacionPublicanEnTopicRifas() {
+        listener.onReservaRifaCambiada(new ReservaRifaCambiada(5L, 1L, EstadoRifa.EN_VENTA, List.of(7, 8), false));
+        listener.onReservaRifaCambiada(new ReservaRifaCambiada(5L, 1L, EstadoRifa.EN_VENTA, List.of(), true));
+
+        ArgumentCaptor<EventoRifaMessage> captor = ArgumentCaptor.forClass(EventoRifaMessage.class);
+        verify(realtimeNotifier, times(2)).publicarRifa(eq(5L), captor.capture());
+        assertThat(captor.getAllValues()).extracting(EventoRifaMessage::tipo, EventoRifaMessage::numeros)
+                .containsExactly(tuple("NUMEROS_RESERVADOS", List.of(7, 8)), tuple("RESERVA_CANCELADA", List.of()));
+        verifyNoInteractions(rifaRepository, numeroRepository, torneoRepository);
     }
 
     @Test

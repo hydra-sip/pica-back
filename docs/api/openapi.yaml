@@ -1446,6 +1446,7 @@ paths:
         organizador, `ORGANIZADOR_BLOQUEADO` si el organizador está bloqueado (HU-703) y `NUMERO_NO_DISPONIBLE`
         (con `numeros`)
         si alguno está vendido o reservado por otro; dos pedidos a la vez por el mismo número reservan uno solo.
+        Reservada, se publica `NUMEROS_RESERVADOS` en `/topic/rifas/{id}`, sin decir quién (PICA-553).
       requestBody:
         required: true
         content: {application/json: {schema: {$ref: '#/components/schemas/VentaRifaRequest'}}}
@@ -1459,7 +1460,9 @@ paths:
       summary: Cancelar la reserva
       x-jira: PICA-222
       x-owner: Laura
-      description: Libera los números que el usuario tiene reservados en la rifa; sin reserva no hace nada.
+      description: >-
+        Libera los números que el usuario tiene reservados en la rifa y publica `RESERVA_CANCELADA` en
+        `/topic/rifas/{id}` (PICA-553); sin reserva no hace nada.
       responses:
         '204': {description: Liberados}
         '404': {$ref: '#/components/responses/Error'}
