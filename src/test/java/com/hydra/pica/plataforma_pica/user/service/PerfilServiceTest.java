@@ -73,7 +73,7 @@ class PerfilServiceTest {
         Usuario usuario = usuario(personaCompleta());
         usuario.getRoles().add(new UsuarioRol(usuario, rol(3L, "PARTICIPANTE")));
         usuario.getRoles().add(new UsuarioRol(usuario, rol(1L, "ADMIN")));
-        when(usuarioRepository.findById(ID)).thenReturn(Optional.of(usuario));
+        when(usuarioRepository.findConPerfilById(ID)).thenReturn(Optional.of(usuario));
         when(permisoService.permisosDe(ID)).thenReturn(Set.of("ROL_VER", "PERSONA_VER", "USUARIO_VER"));
 
         Me me = perfilService.obtener(ID);
@@ -92,7 +92,7 @@ class PerfilServiceTest {
         Usuario usuario = usuario(personaSinDocumento());
         usuario.setPasswordHash(null);
         usuario.setGoogleSub("google-123");
-        when(usuarioRepository.findById(ID)).thenReturn(Optional.of(usuario));
+        when(usuarioRepository.findConPerfilById(ID)).thenReturn(Optional.of(usuario));
         when(permisoService.permisosDe(ID)).thenReturn(Set.of());
 
         Me me = perfilService.obtener(ID);
@@ -106,7 +106,7 @@ class PerfilServiceTest {
     void faltaUnDato() {
         Persona persona = personaCompleta();
         persona.setTelefono(null);
-        when(usuarioRepository.findById(ID)).thenReturn(Optional.of(usuario(persona)));
+        when(usuarioRepository.findConPerfilById(ID)).thenReturn(Optional.of(usuario(persona)));
         when(permisoService.permisosDe(ID)).thenReturn(Set.of());
 
         assertThat(perfilService.obtener(ID).datosCompletos()).isFalse();
@@ -115,7 +115,7 @@ class PerfilServiceTest {
     @Test
     @DisplayName("obtener: si el usuario de la sesión ya no existe es 401 NO_AUTENTICADO, no 404")
     void usuarioInexistente() {
-        when(usuarioRepository.findById(ID)).thenReturn(Optional.empty());
+        when(usuarioRepository.findConPerfilById(ID)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> perfilService.obtener(ID))
                 .isInstanceOf(ApiException.class)
@@ -131,6 +131,7 @@ class PerfilServiceTest {
         Usuario usuario = usuario(personaCompleta());
         usuario.setEstado(EstadoUsuario.BLOQUEADO);
         when(usuarioRepository.findById(ID)).thenReturn(Optional.of(usuario));
+        when(usuarioRepository.findConPerfilById(ID)).thenReturn(Optional.of(usuario));
 
         assertProhibido(() -> perfilService.obtener(ID), CodigoError.USUARIO_BLOQUEADO);
         assertProhibido(() -> perfilService.actualizar(ID, pedido(null, null)), CodigoError.USUARIO_BLOQUEADO);
@@ -143,6 +144,7 @@ class PerfilServiceTest {
         Usuario usuario = usuario(personaCompleta());
         usuario.setEstado(EstadoUsuario.PENDIENTE_VERIFICACION);
         when(usuarioRepository.findById(ID)).thenReturn(Optional.of(usuario));
+        when(usuarioRepository.findConPerfilById(ID)).thenReturn(Optional.of(usuario));
 
         assertProhibido(() -> perfilService.obtener(ID), CodigoError.EMAIL_NO_VERIFICADO);
         assertProhibido(() -> perfilService.actualizar(ID, pedido(null, null)), CodigoError.EMAIL_NO_VERIFICADO);
