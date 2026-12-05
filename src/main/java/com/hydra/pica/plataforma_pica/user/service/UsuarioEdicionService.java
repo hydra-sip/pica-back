@@ -116,6 +116,8 @@ public class UsuarioEdicionService {
 
         if (cambiaEmail) {
             eventos.publishEvent(new EmailDeUsuarioCambiado(usuario.getId(), usuario.getEmail()));
+            // el mail queda sin verificar: el refresh ya no renovaba, pero el access seguía hasta 15 minutos (PICA-546)
+            eventos.publishEvent(new SesionesDeUsuarioInvalidadas(usuario.getId()));
         }
         return UsuarioDetalle.desde(usuario, persona, false);
     }

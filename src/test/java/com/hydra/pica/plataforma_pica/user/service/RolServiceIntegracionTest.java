@@ -255,7 +255,31 @@ class RolServiceIntegracionTest {
         assertThat(rolService.detalle(id).modificadoEn()).isAfter(antes);
     }
 
+    // PICA-546: sin esto, un permiso quitado seguía valiendo en los access tokens ya emitidos hasta que vencían
+    @Test
+    void cambiarLosPermisosOInactivarOBajarUnRolCortaLosTokensDeSusUsuariosYNoLosDeOtros() {
+        Usuario deSoporte = usuarioCon("soporte_tok", "SOPORTE");
+        Usuario otro = usuarioCon("arbitro_tok", "ARBITRO");
+        Long id = idDe("SOPORTE");
+
+        rolService.reemplazarPermisos(id, List.of("USUARIO_VER"));
+        entityManager.clear();
+        assertThat(versionDeSesion(deSoporte)).isEqualTo(1);
+        assertThat(versionDeSesion(otro)).isZero();
+
+        rolService.eliminar(id);
+        entityManager.flush();
+        entityManager.clear();
+        assertThat(versionDeSesion(deSoporte)).isEqualTo(2);
+        assertThat(versionDeSesion(otro)).isZero();
+    }
+
     // --- ayudas -------------------------------------------------------------
+
+    private long versionDeSesion(Usuario usuario) {
+        return ((Number) entityManager.createNativeQuery("SELECT version_sesion FROM usuario WHERE id = :id")
+                .setParameter("id", usuario.getId()).getSingleResult()).longValue();
+    }
 
     private List<String> nombres(FiltroRoles filtro) {
         return rolService.listar(filtro, PRIMERA_PAGINA).getContent().stream().map(RolResumen::nombre).toList();

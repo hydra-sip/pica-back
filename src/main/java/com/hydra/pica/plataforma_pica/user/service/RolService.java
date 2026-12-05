@@ -123,11 +123,17 @@ public class RolService {
             verificarNombreLibre(request.nombre());
         }
 
+        boolean cambiaEstado = estado != rol.getEstado();
         rol.setNombre(request.nombre());
         rol.setNombreAmigable(request.nombreAmigable().strip());
         rol.setDescripcion(limpiar(request.descripcion()));
         rol.setEstado(estado);
-        return detalle(guardar(rol));
+        Rol guardado = guardar(rol);
+        if (cambiaEstado) {
+            // inactivo no da permisos: los tokens que los traen no pueden seguir valiendo
+            usuarioRolRepository.cortarAccesosDelRol(id);
+        }
+        return detalle(guardado);
     }
 
     @Transactional
@@ -142,6 +148,7 @@ public class RolService {
                     + " a cada usuario nuevo: no se puede dar de baja");
         }
         rol.setEliminadoEn(Instant.now(clock));
+        usuarioRolRepository.cortarAccesosDelRol(id);
     }
 
     /** Si no estaba dado de baja no cambia nada y lo devuelve igual. */
@@ -150,12 +157,14 @@ public class RolService {
         Rol rol = buscarIncluyendoEliminados(id);
         rol.setEliminadoEn(null);
         // el flush es para que modificadoEn salga actualizado en la respuesta
-        return detalle(rolRepository.saveAndFlush(rol));
+        Rol guardado = rolRepository.saveAndFlush(rol);
+        usuarioRolRepository.cortarAccesosDelRol(id);
+        return detalle(guardado);
     }
 
     /**
-     * Reemplaza los permisos del rol por {@code codigos} (PICA-126). Sus usuarios lo notan en el
-     * próximo token, porque los permisos se calculan al emitirlo. A PARTICIPANTE sí se le pueden
+     * Reemplaza los permisos del rol por {@code codigos} (PICA-126). Los access tokens de sus usuarios
+     * dejan de valer y al renovarlos salen con los permisos nuevos (PICA-546). A PARTICIPANTE sí se le pueden
      * cambiar: la protección es sobre nombre, estado y baja, que es de lo que depende el registro.
      */
     @Transactional
@@ -176,7 +185,10 @@ public class RolService {
         // Cambiar solo la colección no marca al rol como modificado y no dispara la auditoría; V4
         // promete que quién cambió los permisos queda en modificado_por/modificado_en del rol.
         auditingHandler.markModified(rol);
-        return detalle(rolRepository.saveAndFlush(rol));
+        Rol guardado = rolRepository.saveAndFlush(rol);
+        // si no, un permiso quitado seguía valiendo hasta que vencía el token (≤ 15 min)
+        usuarioRolRepository.cortarAccesosDelRol(id);
+        return detalle(guardado);
     }
 
     /**
