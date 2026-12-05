@@ -9,6 +9,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -31,6 +32,7 @@ import com.hydra.pica.plataforma_pica.torneo.repository.TorneoRepository;
 import com.hydra.pica.plataforma_pica.user.domain.Usuario;
 import com.hydra.pica.plataforma_pica.user.repository.UsuarioRepository;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
+import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -38,6 +40,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -85,6 +88,19 @@ class CalificacionServiceTest {
         assertError(() -> servicio.calificar(ORGANIZADOR, TORNEO, calificacion()), HttpStatus.CONFLICT,
                 CodigoError.JUGADOR_YA_CALIFICADO);
         verify(calificacionRepository, never()).saveAndFlush(any());
+        verifyNoInteractions(auditoriaService);
+    }
+
+    // PICA-540: doble clic; los dos pasan el chequeo y la base frena al segundo con su unique
+    @Test
+    void siLaBaseFrenaLaSegundaCalificacionEsUn409YNoUn500() {
+        existe(torneo(EstadoTorneo.FINALIZADO));
+        when(sancionRepository.inscripcionDelJugador(TORNEO, JUGADOR)).thenReturn(Optional.of(50L));
+        when(calificacionRepository.saveAndFlush(any())).thenThrow(new DataIntegrityViolationException("dup",
+                new ConstraintViolationException("dup", new SQLException(), "uk_calificacion_torneo_usuario")));
+
+        assertError(() -> servicio.calificar(ORGANIZADOR, TORNEO, calificacion()), HttpStatus.CONFLICT,
+                CodigoError.JUGADOR_YA_CALIFICADO);
         verifyNoInteractions(auditoriaService);
     }
 
