@@ -29,6 +29,7 @@ public class PagoInscripcionService {
     private final UsuarioRepository usuarioRepository;
     private final CobroService cobroService;
     private final InscripcionComun comun;
+    private final InscripcionService inscripcionService;
 
     /** Lo que va a pagar el participante o el capitán; solo se ve mientras la inscripción está pendiente de pago. */
     @Transactional(readOnly = true)
@@ -69,6 +70,10 @@ public class PagoInscripcionService {
         }
         comun.validarUsuario(usuarioRepository.findById(usuarioId)
                 .orElseThrow(() -> new NoEncontradoException(CodigoError.USUARIO_NO_ENCONTRADO, "No existe el usuario " + usuarioId)));
+        if (inscripcion.esDeEquipo()) {
+            // desde que confirmó pudieron bajar la nómina máxima, o bloquear o dar de baja a un jugador (PICA-541)
+            inscripcionService.validarNomina(inscripcion, torneo);
+        }
         comun.validarOrganizadorNoBloqueado(torneo);
         comun.validarCupo(torneo);
         BigDecimal gastos = GastosAdministrativos.monto(torneo.getValorInscripcion(), torneo.getPctGastosAdministrativos());

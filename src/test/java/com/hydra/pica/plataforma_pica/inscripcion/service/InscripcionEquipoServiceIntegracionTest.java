@@ -32,6 +32,7 @@ import com.hydra.pica.plataforma_pica.user.repository.PersonaRepository;
 import com.hydra.pica.plataforma_pica.user.repository.UsuarioRepository;
 import org.assertj.core.api.InstanceOfAssertFactories;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
+import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -66,6 +67,7 @@ class InscripcionEquipoServiceIntegracionTest {
     @Autowired private UsuarioRepository usuarioRepository;
     @Autowired private PersonaRepository personaRepository;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private EntityManager entityManager;
 
     private Long organizador;
     private Long capitan;
@@ -536,6 +538,38 @@ class InscripcionEquipoServiceIntegracionTest {
         assertThat(cobro).containsEntry("tipo", "INSCRIPCION").containsEntry("estado", "CONFIRMADO").containsEntry("usuario_id", capitan);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM inscripcion WHERE torneo_id = ? AND estado = 'CONFIRMADA'", Integer.class, dosATres))
                 .isEqualTo(1);
+    }
+
+    // PICA-541: entre confirmar y pagar dan de baja a un jugador (la baja deja el estado ACTIVO) o el organizador baja
+    // la nómina máxima; el pago vuelve a mirar la nómina y no cobra
+    @Test
+    void unJugadorDadoDeBajaDespuesDeConfirmarNoDejaPagar() {
+        long dosATres = torneoPorEquipos(2, 3);
+        Long jugador = integranteNuevo("pago_baja_eq");
+        long id = inscripcionService.crear(capitan, dosATres, existente(equipo, jugador)).id();
+        invitaciones.aceptar(jugador, id);
+        inscripcionService.confirmar(capitan, id, true);
+        jdbc.update("UPDATE usuario SET eliminado_en = now() WHERE id = ?", jugador);
+        entityManager.clear();
+
+        assertError(() -> pagoInscripcionService.pagar(capitan, id), HttpStatus.CONFLICT, CodigoError.USUARIO_NO_ACTIVO);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM movimiento WHERE inscripcion_id = ?", Integer.class, id)).isZero();
+    }
+
+    @Test
+    void siBajaronLaNominaMaximaDespuesDeConfirmarNoSePaga() {
+        long dosATres = torneoPorEquipos(2, 3);
+        Long uno = integranteNuevo("pago_max1_eq");
+        Long dos = integranteNuevo("pago_max2_eq");
+        long id = inscripcionService.crear(capitan, dosATres, existente(equipo, uno, dos)).id();
+        invitaciones.aceptar(uno, id);
+        invitaciones.aceptar(dos, id);
+        inscripcionService.confirmar(capitan, id, true);
+        jdbc.update("UPDATE torneo SET nomina_maxima = 2 WHERE id = ?", dosATres);
+        entityManager.clear();
+
+        assertError(() -> pagoInscripcionService.pagar(capitan, id), HttpStatus.CONFLICT, CodigoError.NOMINA_INVALIDA);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM movimiento WHERE inscripcion_id = ?", Integer.class, id)).isZero();
     }
 
     @Test
