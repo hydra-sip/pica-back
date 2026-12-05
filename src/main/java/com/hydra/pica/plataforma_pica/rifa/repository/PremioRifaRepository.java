@@ -1,5 +1,6 @@
 package com.hydra.pica.plataforma_pica.rifa.repository;
 
+import java.util.Collection;
 import java.util.List;
 
 import com.hydra.pica.plataforma_pica.rifa.domain.PremioRifa;
@@ -13,6 +14,10 @@ public interface PremioRifaRepository extends JpaRepository<PremioRifa, PremioRi
 
     @Query("SELECT p FROM PremioRifa p WHERE p.id.rifaId = :rifaId ORDER BY p.id.puesto")
     List<PremioRifa> buscarPorRifa(@Param("rifaId") Long rifaId);
+
+    /** Los de varias rifas en una consulta, por rifa y puesto (PICA-554). */
+    @Query("SELECT p FROM PremioRifa p WHERE p.id.rifaId IN :rifaIds ORDER BY p.id.rifaId, p.id.puesto")
+    List<PremioRifa> buscarPorRifas(@Param("rifaIds") Collection<Long> rifaIds);
 
     @Query("SELECT COUNT(p) FROM PremioRifa p WHERE p.id.rifaId = :rifaId")
     long contarDeRifa(@Param("rifaId") Long rifaId);

@@ -51,6 +51,11 @@ public interface UsuarioRepository extends
     @Query("select distinct u from Usuario u left join fetch u.roles ur left join fetch ur.rol where u.id in :ids")
     List<Usuario> findConRolesByIdIn(@Param("ids") Collection<Long> ids);
 
+    /** El usuario con su persona y sus roles en una consulta, para GET /me (PICA-554). */
+    @Query("select distinct u from Usuario u left join fetch u.persona left join fetch u.roles ur "
+            + "left join fetch ur.rol where u.id = :id")
+    Optional<Usuario> findConPerfilById(@Param("id") Long id);
+
     @Query("select u from Usuario u join fetch u.persona where u.id in :ids")
     List<Usuario> findConPersonaByIdIn(@Param("ids") Collection<Long> ids);
 

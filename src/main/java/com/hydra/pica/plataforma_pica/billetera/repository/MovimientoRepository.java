@@ -7,6 +7,7 @@ import java.util.Optional;
 import com.hydra.pica.plataforma_pica.billetera.domain.Movimiento;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -17,6 +18,8 @@ public interface MovimientoRepository extends JpaRepository<Movimiento, Long> {
 
     long countByReferenciaExternaStartingWith(String prefijo);
 
+    /** Con el torneo, la inscripción y la rifa que nombra cada uno, en la misma consulta (PICA-554). */
+    @EntityGraph(attributePaths = {"torneo", "inscripcion", "inscripcion.torneo", "rifa", "rifa.torneo"})
     Page<Movimiento> findByBilleteraId(Long billeteraId, Pageable pageable);
 
     /** Lo retenido en una custodia, por tipo de pago (HU-603): [tipo, suma, cantidad]. */
