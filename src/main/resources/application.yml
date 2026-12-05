@@ -15,6 +15,10 @@ spring:
           auth: ${MAIL_SMTP_AUTH:true}
           starttls:
             enable: ${MAIL_SMTP_STARTTLS:true}
+          # JavaMail espera para siempre si no se le dice: un SMTP colgado dejaba trabados los hilos del correo
+          connectiontimeout: 5000
+          timeout: 10000
+          writetimeout: 10000
 
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/tournament_db}
