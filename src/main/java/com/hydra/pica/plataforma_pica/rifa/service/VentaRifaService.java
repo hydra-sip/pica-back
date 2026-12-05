@@ -86,8 +86,11 @@ public class VentaRifaService {
     public ReservaRifa reservar(Long usuarioId, Long rifaId, List<Integer> numeros) {
         Instant ahora = Instant.now(clock);
         Rifa rifa = buscarEnVenta(usuarioId, rifaId, ahora);
+        exigirTope(numeros);
         List<Integer> elegidos = validarNumeros(rifa, numeros);
 
+        // los pedidos del mismo usuario van de a uno: cada uno reemplaza la reserva del anterior en vez de sumarse
+        usuarioRepository.bloquear(usuarioId);
         numeroRepository.liberarDelUsuario(rifaId, usuarioId);
         numeroRepository.liberarVencidas(rifaId, elegidos, ahora.minus(rifaProperties.duracionReserva()));
         List<Integer> ocupados = numeroRepository.findByIdRifaIdAndIdNumeroIn(rifaId, elegidos).stream()
@@ -152,7 +155,7 @@ public class VentaRifaService {
         // HU-603: si el saldo no alcanza para los números y los gastos, falla antes de cobrar, con el faltante del total
         cobroService.exigirSaldo(compradorId, monto.add(gastos));
         Movimiento pago = cobroService.cobrar(new SolicitudCobro(compradorId, TipoMovimiento.COMPRA_NUMERO,
-                monto, torneoId, null, claveIdempotencia,
+                monto, torneoId, null, claveDeCobro(compradorId, claveIdempotencia),
                 "Compra de " + elegidos.size() + " números de la rifa " + rifa.getTitulo(), rifaId));
         // los gastos administrativos van aparte, en otro movimiento, igual que en la inscripción: los números son del
         // pozo de la rifa y esto de la plataforma (PICA-283)
@@ -216,6 +219,17 @@ public class VentaRifaService {
     }
 
     /** Sin repetidos y dentro del rango de la rifa; los devuelve en orden. */
+    // La reserva reemplaza la anterior del mismo usuario, así que el tope es por usuario y por rifa. La compra no lo
+    // necesita: solo compra lo que tiene reservado.
+    private void exigirTope(List<Integer> numeros) {
+        int maximo = rifaProperties.maximoPorReserva();
+        if (numeros.size() > maximo) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, CodigoError.RESERVA_SUPERA_EL_MAXIMO,
+                    "Se pueden reservar hasta " + maximo + " números por vez: sacá algunos de la selección")
+                    .con("maximo", maximo);
+        }
+    }
+
     private static List<Integer> validarNumeros(Rifa rifa, List<Integer> numeros) {
         List<ErrorCampo> errores = new ArrayList<>();
         if (new HashSet<>(numeros).size() != numeros.size()) {
@@ -234,6 +248,15 @@ public class VentaRifaService {
                     .con("errores", errores);
         }
         return numeros.stream().sorted().toList();
+    }
+
+    /**
+     * La clave la elige el cliente: con prefijo y usuario propios no puede coincidir con las que arma el back
+     * ({@code inscripcion-<id>}, {@code gastos-compra-<id>}, ...) ni con la de otro comprador. Sin esto, comprar con
+     * {@code Idempotency-Key: inscripcion-42} dejaba impagable la inscripción 42 de otro.
+     */
+    static String claveDeCobro(Long compradorId, String claveIdempotencia) {
+        return "compra-u" + compradorId + "-" + claveIdempotencia;
     }
 
     private static void validarClave(String clave) {

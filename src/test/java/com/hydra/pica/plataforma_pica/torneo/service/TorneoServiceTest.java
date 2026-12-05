@@ -351,6 +351,21 @@ class TorneoServiceTest {
         assertThat(errores(error)).containsEntry("cupoMaximo", ErrorCampo.Codigo.RANGO_INVALIDO);
     }
 
+    // PICA-548: con 4 puestos con premio, un cupo de 3 dejaba el 4.º premio sin nadie que pudiera ganarlo
+    @Test
+    void elCupoNoBajaDeLosPuestosConPremio() {
+        Torneo torneo = publicado(EstadoTorneo.INSCRIPCION_ABIERTA);
+        when(torneosPropios.buscarBloqueado(ORGANIZADOR_ID, TORNEO_ID)).thenReturn(torneo);
+        when(edicionTorneo.bloqueados(torneo)).thenReturn(SELLADOS);
+        when(edicionTorneo.inscriptos(TORNEO_ID)).thenReturn(0L);
+        when(premioRepository.countByTorneoId(TORNEO_ID)).thenReturn(4L);
+
+        Throwable error = catchThrowable(() -> servicio(false).actualizarInformacion(ORGANIZADOR_ID, TORNEO_ID,
+                edicion(d -> d.cupoMaximo = 3)));
+
+        assertThat(errores(error)).containsEntry("cupoMaximo", ErrorCampo.Codigo.RANGO_INVALIDO);
+    }
+
     @Test
     void elCupoPuedeQuedarJustoEnLosYaInscriptos() {
         Torneo torneo = publicado(EstadoTorneo.INSCRIPCION_ABIERTA);
@@ -510,7 +525,8 @@ class TorneoServiceTest {
     }
 
     private TorneoService servicio(boolean sinValidarFechas, TorneosPropios propios) {
-        return new TorneoService(torneoRepository, propios, edicionTorneo, canchaRepository, usuarioRepository,
+        return new TorneoService(torneoRepository, propios, edicionTorneo, canchaRepository, premioRepository,
+                usuarioRepository,
                 new TorneoProperties(64, sinValidarFechas), parametrosPlataforma, auditingHandler, auditoriaRepository,
                 Clock.fixed(AHORA, ZoneOffset.UTC));
     }

@@ -71,8 +71,10 @@ public class ReglaObjecionesAbusivas implements ReglaDeFraude {
                 JOIN inscripcion i ON i.id = o.inscripcion_id
                 LEFT JOIN equipo e ON e.id = i.equipo_id
                 WHERE COALESCE(i.usuario_id, e.capitan_id) = :usuarioId
+                  AND o.creado_en > :desde
                 """)
                 .setParameter("usuarioId", usuarioId)
+                .setParameter("desde", alertas.desdeLaUltimaRevision(ReglaFraude.OBJECIONES_ABUSIVAS, usuarioId))
                 .setParameter("torneoId", torneoId == null ? -1L : torneoId)
                 .getSingleResult();
 

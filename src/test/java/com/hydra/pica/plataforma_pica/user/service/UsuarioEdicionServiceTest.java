@@ -13,7 +13,9 @@ import static org.mockito.Mockito.when;
 
 import java.sql.SQLException;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import com.hydra.pica.plataforma_pica.common.config.AdminConfig.AdminProperties;
 import com.hydra.pica.plataforma_pica.common.error.CodigoError;
@@ -72,12 +74,16 @@ class UsuarioEdicionServiceTest {
     @Mock
     private BloqueoService bloqueoService;
 
+    // sin stub devuelve un conjunto vacío: el usuario que se toca no tiene permisos
+    @Mock
+    private PermisoService permisoService;
+
     private UsuarioEdicionService servicio;
 
     @BeforeEach
     void crearServicio() {
         servicio = new UsuarioEdicionService(usuarioRepository, personaRepository, passwordEncoder,
-                new AdminProperties("admin", "admin@pica.local", "x"), eventos, currentUserProvider, bloqueoService, Clock.systemUTC());
+                new AdminProperties("admin", "admin@pica.local", "x"), eventos, currentUserProvider, bloqueoService, permisoService, Clock.systemUTC());
     }
 
     // --- modificar ---------------------------------------------------------------
@@ -118,6 +124,8 @@ class UsuarioEdicionServiceTest {
         assertThat(detalle.emailVerificado()).isFalse();
         assertThat(detalle.estado()).isEqualTo(EstadoUsuario.PENDIENTE_VERIFICACION);
         verify(eventos).publishEvent(new EmailDeUsuarioCambiado(ID, "nuevo@example.com"));
+        // PICA-546: con el mail sin verificar, los access tokens que ya tenía dejan de valer
+        verify(eventos).publishEvent(new SesionesDeUsuarioInvalidadas(ID));
         verifyNoMoreInteractions(eventos);
     }
 
@@ -134,6 +142,7 @@ class UsuarioEdicionServiceTest {
         assertThat(usuario.getEstado()).isEqualTo(EstadoUsuario.BLOQUEADO);
         assertThat(usuario.isEmailVerificado()).isFalse();
         verify(eventos).publishEvent(new EmailDeUsuarioCambiado(ID, "nuevo@example.com"));
+        verify(eventos).publishEvent(new SesionesDeUsuarioInvalidadas(ID));
         verifyNoMoreInteractions(eventos);
     }
 
@@ -432,6 +441,44 @@ class UsuarioEdicionServiceTest {
                 .isInstanceOf(NoEncontradoException.class);
         assertThat(admin.getPasswordHash()).isEqualTo("$2a$12$hash");
         verifyNoInteractions(passwordEncoder, eventos);
+    }
+
+    // --- permisos del usuario que se toca -----------------------------------------
+
+    @Test
+    @DisplayName("resetearPassword y modificar: si el usuario tiene permisos que quien edita no tiene, 403 SIN_PERMISO y no se toca")
+    void sinSusPermisosNoSeLoToca() {
+        Usuario superUsuario = usuario(ID, "sara", "sara@example.com", persona(PERSONA_ID));
+        when(usuarioRepository.findById(ID)).thenReturn(Optional.of(superUsuario));
+        when(permisoService.permisosAsignadosDe(ID)).thenReturn(Set.of("USUARIO_EDITAR", "ROL_EDITAR", "ROL_CREAR"));
+        when(currentUserProvider.getPermisos()).thenReturn(Set.of("USUARIO_EDITAR", "ROL_ASIGNAR"));
+
+        assertThatThrownBy(() -> servicio.resetearPassword(ID, "Temporal1"))
+                .isInstanceOfSatisfying(ProhibidoException.class, e -> {
+                    assertThat(e.getCodigo()).isEqualTo(CodigoError.SIN_PERMISO);
+                    assertThat(e.getPropiedades()).containsEntry("permisos", List.of("ROL_CREAR", "ROL_EDITAR"));
+                });
+        assertThatThrownBy(() -> servicio.modificar(ID, pedido("sara", "mio@example.com", null,
+                EstadoEditable.ACTIVO, PERSONA_ID)))
+                .isInstanceOf(ProhibidoException.class)
+                .extracting("codigo").isEqualTo(CodigoError.SIN_PERMISO);
+        assertThat(superUsuario.getEmail()).isEqualTo("sara@example.com");
+        assertThat(superUsuario.getPasswordHash()).isEqualTo("$2a$12$hash");
+        verifyNoInteractions(passwordEncoder, eventos);
+    }
+
+    @Test
+    @DisplayName("resetearPassword: con todos los permisos del usuario se resetea igual")
+    void conSusPermisosSeResetea() {
+        Usuario organizador = usuario(ID, "paula", "paula@example.com", persona(PERSONA_ID));
+        when(usuarioRepository.findById(ID)).thenReturn(Optional.of(organizador));
+        when(permisoService.permisosAsignadosDe(ID)).thenReturn(Set.of("TORNEO_GESTIONAR", "RIFA_GESTIONAR"));
+        when(currentUserProvider.getPermisos()).thenReturn(Set.of("USUARIO_EDITAR", "TORNEO_GESTIONAR", "RIFA_GESTIONAR"));
+        when(passwordEncoder.encode("Temporal1")).thenReturn("$2a$12$nuevo");
+
+        servicio.resetearPassword(ID, "Temporal1");
+
+        assertThat(organizador.getPasswordHash()).isEqualTo("$2a$12$nuevo");
     }
 
     // --- sobre sí mismo (CE2-1) ----------------------------------------------------

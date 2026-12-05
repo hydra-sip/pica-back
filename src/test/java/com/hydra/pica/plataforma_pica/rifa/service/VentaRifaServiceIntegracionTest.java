@@ -10,6 +10,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.stream.IntStream;
 
 import com.hydra.pica.plataforma_pica.TestcontainersConfiguration;
 import com.hydra.pica.plataforma_pica.common.error.ApiException;
@@ -132,6 +133,22 @@ class VentaRifaServiceIntegracionTest {
     }
 
     @Test
+    void unaReservaTieneUnTopeDeNumerosYNoSeReservaNada() {
+        List<Integer> once = IntStream.rangeClosed(1, 11).boxed().toList();
+
+        Throwable error = catchThrowable(() -> ventaRifaService.reservar(otro, rifa, once));
+
+        assertThat(error).isInstanceOfSatisfying(ApiException.class, e -> {
+            assertThat(e.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+            assertThat(e.getCodigo()).isEqualTo(CodigoError.RESERVA_SUPERA_EL_MAXIMO);
+            assertThat(e.getPropiedades()).containsEntry("maximo", 10);
+        });
+        assertThat(rifaPublicaService.numerosOcupados(rifa)).isEmpty();
+        // diez, sí: y así, aunque reserve otra vez, uno solo nunca tiene más de diez
+        assertThat(ventaRifaService.reservar(otro, rifa, once.subList(0, 10)).numeros()).hasSize(10);
+    }
+
+    @Test
     void antesDeLaAperturaODespuesDelCierreNoSeVende() {
         jdbc.update("UPDATE rifa SET venta_desde = now() + interval '1 hour' WHERE id = ?", rifa);
         entityManager.clear();
@@ -212,6 +229,28 @@ class VentaRifaServiceIntegracionTest {
 
         assertThatConflicto(() -> ventaRifaService.comprar(comprador, rifa, List.of(13), "compra-1"),
                 CodigoError.CLAVE_IDEMPOTENCIA_USADA);
+    }
+
+    @Test
+    void laClaveDelCompradorNoOcupaLasReferenciasQueArmaElBack() {
+        ventaRifaService.reservar(otro, rifa, List.of(14));
+
+        VentaRifaResultado compra = ventaRifaService.comprar(otro, rifa, List.of(14), "inscripcion-42");
+
+        Ticket ticket = ticketRepository.findById(compra.ticketId()).orElseThrow();
+        assertThat(ticket.getClaveIdempotencia()).isEqualTo("inscripcion-42");
+        assertThat(ticket.getMovimiento().getReferenciaExterna()).isEqualTo("sim-compra-u" + otro + "-inscripcion-42");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM movimiento WHERE referencia_externa = 'sim-inscripcion-42'",
+                Long.class)).isZero();
+    }
+
+    @Test
+    void unaClaveDe64CaracteresEntraEnLaReferencia() {
+        ventaRifaService.reservar(comprador, rifa, List.of(15));
+
+        VentaRifaResultado compra = ventaRifaService.comprar(comprador, rifa, List.of(15), "k".repeat(64));
+
+        assertThat(compra.ticketId()).isNotNull();
     }
 
     @Test

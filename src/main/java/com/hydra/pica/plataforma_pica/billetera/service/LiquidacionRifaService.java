@@ -29,6 +29,7 @@ import com.hydra.pica.plataforma_pica.rifa.repository.PremioRifaRepository;
 import com.hydra.pica.plataforma_pica.rifa.repository.ReclamoRifaRepository;
 import com.hydra.pica.plataforma_pica.rifa.repository.RifaRepository;
 import com.hydra.pica.plataforma_pica.rifa.service.ReclamoRifaService;
+import com.hydra.pica.plataforma_pica.torneo.domain.EstadoTorneo;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -42,7 +43,8 @@ import org.springframework.transaction.annotation.Transactional;
  * vendidos) se reparte entre los que tienen ({@link RepartoPorPuesto}).</li>
  * <li>Los gastos administrativos van a la plataforma.</li>
  * <li>Lo que va al pozo del torneo se paga a los ganadores del torneo cuando terminaron los dos: si el torneo ya se
- * liquidó, ahora; si no, queda en la custodia de la rifa y lo paga la liquidación del torneo.</li>
+ * liquidó, ahora; si no, queda en la custodia de la rifa y lo paga la liquidación del torneo. Si el torneo se canceló,
+ * vuelve a los compradores ({@link Reintegrador#reintegrarAporteDeLaRifa}).</li>
  * </ul>
  * La rifa pasa a LIQUIDADA, que es la marca: un reintento da 409 CUSTODIA_LIBERADA. Lo repartido tiene que dar lo
  * retenido, como en el torneo.
@@ -64,6 +66,7 @@ public class LiquidacionRifaService {
     private final MovimientoRepository movimientoRepository;
     private final LiquidacionService liquidacionService;
     private final Acreditador acreditador;
+    private final Reintegrador reintegrador;
     private final Clock clock;
 
     /**
@@ -123,6 +126,7 @@ public class LiquidacionRifaService {
 
         Long custodiaId = custodia.getId();
         Long torneoId = rifa.getTorneo() != null ? rifa.getTorneo().getId() : null;
+        boolean torneoCancelado = torneoCancelado(rifa); // antes de acreditar, que deja la sesión vacía
         rifa.setEstado(EstadoRifa.LIQUIDADA);
         rifaRepository.saveAndFlush(rifa);
         acreditador.acreditar(Evento.rifa(rifaId), acreditaciones);
@@ -132,6 +136,9 @@ public class LiquidacionRifaService {
             custodiaService.liberarRifa(rifaId);
         } else if (torneoLiquidado(torneoId)) {
             liquidacionService.pagarAporteDeLaRifa(rifaId);
+        } else if (torneoCancelado) {
+            // el torneo no se va a liquidar: el aporte vuelve a los compradores (PICA-545)
+            reintegrador.reintegrarAporteDeLaRifa(rifaId);
         } else {
             // lo paga la liquidación del torneo; hasta entonces queda en la custodia de la rifa
             pendiente = true;
@@ -172,6 +179,11 @@ public class LiquidacionRifaService {
                         c.monto(), null, c.puesto(), ref + "-premio-" + c.puesto(),
                         "Premio del " + c.puesto() + ".º puesto en la rifa " + titulo))
                 .toList();
+    }
+
+    // la rifa está bloqueada: si la cancelación del torneo la espera, ve la rifa ya liquidada y reintegra ella
+    private static boolean torneoCancelado(Rifa rifa) {
+        return rifa.getTorneo() != null && rifa.getTorneo().getEstado() == EstadoTorneo.CANCELADO;
     }
 
     private boolean torneoLiquidado(Long torneoId) {

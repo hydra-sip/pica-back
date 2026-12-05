@@ -30,6 +30,8 @@ El backend expone un endpoint WebSocket STOMP sobre SockJS:
   conexión sigue sirviendo para los `/topic/**` públicos; la cola de notificaciones pide token (ver 3.3).
 - **Prefijo de aplicación (destino entrante):** `/app`
   - Enrutamiento hacia métodos `@MessageMapping` y `@SubscribeMapping` de controladores Spring.
+  - Es el único destino al que el cliente puede mandar (`SEND`): un `SEND` a `/topic/**`, `/queue/**` o `/user/**`
+    responde `ERROR` y cierra la conexión. Esos destinos los publica solo el back.
 
 ```
        [ Cliente 1 ]           [ Cliente 2 ]
@@ -37,7 +39,7 @@ El backend expone un endpoint WebSocket STOMP sobre SockJS:
              │ (STOMP /ws)           │ (STOMP /ws)
              └───────────┬───────────┘
                          │
-                 [ Caddy / Nginx ]
+                 [ Nginx / balanceador ]
                          │
        ┌─────────────────┴─────────────────┐
        │     Spring Boot WebSocket Broker   │
@@ -101,7 +103,7 @@ Notifica eventos que alteran el desarrollo de un torneo (bracket, estado y pozo 
 - `TORNEO_REPROGRAMADO`: El organizador cambió las fechas (CR-01): la ficha y la consola vuelven a pedir el torneo y el historial (`GET /torneos/{id}/reprogramaciones`). Si además cambió el estado (en curso → inscripción cerrada), llega también `ESTADO_CAMBIADO`.
 - `INSCRIPCION_REINTEGRADA`: Un inscripto se bajó por la nueva fecha (CR-01-3): se liberó un lugar y trae el `pozo` recalculado. La ficha y la consola vuelven a pedir el torneo, las inscripciones y el historial.
 - `DESIGNACION_RESPONDIDA`: Un árbitro aceptó o rechazó la designación (PICA-490). No trae quién ni qué respondió: la consola vuelve a pedir `GET /torneos/{id}/arbitros`, que dice si ya hay uno aceptado para sortear.
-- `POZO_ACTUALIZADO`: Se incrementó el pozo del torneo tras la venta de números de una rifa asociada.
+- `POZO_ACTUALIZADO`: Se incrementó el pozo del torneo: se pagó una inscripción o se vendieron números de una rifa asociada. El pozo es lo cobrado de las inscripciones confirmadas menos los gastos (nunca menos de 0) más el aporte de las rifas; en BORRADOR se estima con el cupo completo.
 - `SYNC`: Snapshot completo enviado a un cliente que se reconecta.
 
 #### Versión del bracket (HU-809)
@@ -162,6 +164,7 @@ en vivo al usuario al que va dirigido, además de guardarse (GET `/me/notificaci
 #### Reglas
 - Sin token, suscribirse a `/user/**` responde `ERROR` y cierra la conexión.
 - Suscribirse directo a `/queue/**` (el nombre ya resuelto de la cola de una sesión) se rechaza siempre.
+- Mandar (`SEND`) a `/user/{id}/queue/**` también se rechaza: una notificación la publica solo el back.
 - El token se mira al conectar: si vence con la conexión abierta, la cola sigue llegando hasta que se reconecta.
 
 #### Payload (`Notificacion`, el mismo schema del contrato):
@@ -190,6 +193,8 @@ Para cumplir el Criterio 4 de la HU-305 (*"Simular una desconexión momentánea 
 1. **Suscripción directa con snapshot inicial (`@SubscribeMapping`):**
    - Cuando un cliente se suscribe a `/app/torneos/{id}`, el servidor le responde inmediatamente en su canal privado con el estado actual del torneo (`SYNC`).
    - Cuando se suscribe a `/app/rifas/{id}`, recibe el snapshot actual de la rifa.
+   - Un torneo o una rifa en borrador, dados de baja o que no existen no devuelven nada (ni snapshot ni error): la
+     conexión no pide sesión y muestra lo mismo que el HTTP público.
 2. **Petición explícita de resincronización (`@MessageMapping`):**
    - El cliente puede enviar un frame a `/app/torneos/{id}/sync` o `/app/rifas/{id}/sync` en cualquier momento tras reconectar la conexión de red.
 

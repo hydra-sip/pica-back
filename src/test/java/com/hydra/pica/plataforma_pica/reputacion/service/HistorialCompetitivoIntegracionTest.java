@@ -13,6 +13,7 @@ import com.hydra.pica.plataforma_pica.TestcontainersConfiguration;
 import com.hydra.pica.plataforma_pica.inscripcion.dto.InscripcionEquipoRequest;
 import com.hydra.pica.plataforma_pica.inscripcion.dto.ReemplazoRequest;
 import com.hydra.pica.plataforma_pica.inscripcion.service.InscripcionService;
+import com.hydra.pica.plataforma_pica.inscripcion.service.InvitacionInscripcionService;
 import com.hydra.pica.plataforma_pica.inscripcion.service.ReemplazoInscripcionService;
 import com.hydra.pica.plataforma_pica.partido.dto.LaudoRequest;
 import com.hydra.pica.plataforma_pica.partido.dto.ObjecionRequest;
@@ -69,6 +70,7 @@ class HistorialCompetitivoIntegracionTest {
     @Autowired private CancelacionTorneoService cancelacionService;
     @Autowired private ArbitrosTorneoService arbitrosService;
     @Autowired private InscripcionService inscripcionService;
+    @Autowired private InvitacionInscripcionService invitaciones;
     @Autowired private ReemplazoInscripcionService reemplazoInscripcionService;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private ProgramacionService programacionService;
@@ -215,6 +217,7 @@ class HistorialCompetitivoIntegracionTest {
         Long equipoA = inscribirEquipo(porEquipos, capitanA, "Los A", sale);
         inscribirEquipo(porEquipos, capitanB, "Los B", companieroB);
         reemplazoInscripcionService.reemplazar(capitanA, equipoA, new ReemplazoRequest(sale, entra));
+        invitaciones.aceptar(entra, equipoA);
         cerrarYSortear(porEquipos);
         PartidoBracket laFinal = bracketService.ver(porEquipos).rondas().getFirst().partidos().getFirst();
         Map<String, List<Long>> nominas = Map.of(
@@ -258,6 +261,7 @@ class HistorialCompetitivoIntegracionTest {
     private Long inscribirEquipo(Long torneoId, Long capitan, String nombre, Long companiero) {
         Long id = inscripcionService.crear(capitan, torneoId,
                 new InscripcionEquipoRequest(null, nombre, List.of(capitan, companiero))).id();
+        invitaciones.aceptar(companiero, id);
         inscripcionService.confirmar(capitan, id, true);
         return id;
     }

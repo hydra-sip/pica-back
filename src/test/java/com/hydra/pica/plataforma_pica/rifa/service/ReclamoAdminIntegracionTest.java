@@ -121,7 +121,7 @@ class ReclamoAdminIntegracionTest {
         assertThat(permisoRepository.findCodigosByUsuarioId(soporte.getId()))
                 .containsExactlyInAnyOrder(
                         "CANCELACION_REVISAR", "RECLAMO_RESOLVER", "AUDITORIA_VER", "USUARIO_VER", "USUARIO_BLOQUEAR",
-                        "ALERTA_FRAUDE_REVISAR");
+                        "ALERTA_FRAUDE_REVISAR", "RIFA_ADMINISTRAR");
     }
 
     @Test

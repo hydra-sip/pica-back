@@ -133,7 +133,7 @@ class CancelacionTorneoIntegracionTest {
                 VALUES (?, ?, 'PENDIENTE_PAGO', now()) RETURNING id
                 """, Long.class, porEquipos, equipo);
         jdbc.update("INSERT INTO usuario_equipo (usuario_id, equipo_id) VALUES (?, ?)", capitan, equipo);
-        jdbc.update("INSERT INTO nomina (inscripcion_id, usuario_id, equipo_id) VALUES (?, ?, ?)", deEquipo, capitan,
+        jdbc.update("INSERT INTO nomina (inscripcion_id, usuario_id, equipo_id, aceptada_en) VALUES (?, ?, ?, now())", deEquipo, capitan,
                 equipo);
         pagoInscripcionService.pagar(capitan, deEquipo);
         entityManager.flush();

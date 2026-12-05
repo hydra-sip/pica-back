@@ -17,6 +17,7 @@ import com.hydra.pica.plataforma_pica.common.error.CodigoError;
 import com.hydra.pica.plataforma_pica.inscripcion.domain.EstadoInscripcion;
 import com.hydra.pica.plataforma_pica.inscripcion.repository.InscripcionRepository;
 import com.hydra.pica.plataforma_pica.partido.repository.JuegaRepository;
+import com.hydra.pica.plataforma_pica.partido.repository.PartidoRepository;
 import com.hydra.pica.plataforma_pica.torneo.domain.ArbitroDesignado;
 import com.hydra.pica.plataforma_pica.torneo.domain.EstadoTorneo;
 import com.hydra.pica.plataforma_pica.torneo.domain.Formato;
@@ -48,6 +49,7 @@ class BracketServiceTest {
     @Mock private InscripcionRepository inscripcionRepository;
     @Mock private ArbitroDesignadoRepository arbitroDesignadoRepository;
     @Mock private JuegaRepository juegaRepository;
+    @Mock private PartidoRepository partidoRepository;
 
     @InjectMocks private BracketService bracketService;
 
@@ -146,11 +148,11 @@ class BracketServiceTest {
     // --- regenerar --------------------------------------------------------------
 
     @Test
-    void conUnResultadoCargadoNoSeRegenera() {
+    void conActividadEnAlgunPartidoNoSeRegenera() {
         torneo.setEstado(EstadoTorneo.EN_CURSO);
         torneo.setSemillaBracket("ab12");
         when(torneoRepository.buscarBloqueado(1L)).thenReturn(Optional.of(torneo));
-        when(juegaRepository.existsByPartidoTorneoIdAndPuntajeIsNotNull(1L)).thenReturn(true);
+        when(partidoRepository.conActividad(1L)).thenReturn(true);
 
         assertThatThrownBy(() -> bracketService.regenerar(ORGANIZADOR, 1L))
                 .isInstanceOfSatisfying(ApiException.class, e -> {

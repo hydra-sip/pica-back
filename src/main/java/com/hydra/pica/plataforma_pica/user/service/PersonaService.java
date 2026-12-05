@@ -1,5 +1,6 @@
 package com.hydra.pica.plataforma_pica.user.service;
 
+import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -27,8 +28,10 @@ import org.springframework.transaction.annotation.Transactional;
  * 409 PERSONA_INACTIVA, porque la baja la tiene que revertir un administrador. Sin documento
  * (Google) no hay con qué buscar y siempre se crea.
  *
- * Nunca pisa datos de una persona existente: si lo que llega no coincide con lo guardado
- * solo queda un WARN en el log para que se revise a mano.
+ * Nunca pisa datos de una persona existente. Para vincularse a una que ya existe, nombre, apellido y
+ * fecha de nacimiento tienen que coincidir con los guardados: si no, 409 PERSONA_NO_COINCIDE y queda
+ * un WARN en el log para que lo revise un administrador. Sin esto, quien sabía el documento de una
+ * persona cargada por el admin la reclamaba y veía su domicilio y su teléfono en /me.
  */
 @Service
 @RequiredArgsConstructor
@@ -52,7 +55,7 @@ public class PersonaService {
                     if (existente.getEliminadoEn() != null || existente.getEstado() != EstadoGeneral.ACTIVO) {
                         throw new PersonaInactivaException(datos.tipoDoc(), datos.nroDoc());
                     }
-                    avisarSiDifieren(existente, datos);
+                    exigirQueCoincidan(existente, datos);
                     return existente;
                 })
                 .orElseGet(() -> crear(datos));
@@ -129,7 +132,7 @@ public class PersonaService {
         return persona;
     }
 
-    private void avisarSiDifieren(Persona existente, DatosPersona datos) {
+    private void exigirQueCoincidan(Persona existente, DatosPersona datos) {
         List<String> distintos = new ArrayList<>();
         if (!mismoTexto(existente.getNombres(), datos.nombres())) {
             distintos.add("nombres");
@@ -137,20 +140,33 @@ public class PersonaService {
         if (!mismoTexto(existente.getApellidos(), datos.apellidos())) {
             distintos.add("apellidos");
         }
-        if (datos.fechaNacimiento() != null
+        // si el admin no la cargó, no hay con qué comparar
+        if (existente.getFechaNacimiento() != null
                 && !Objects.equals(existente.getFechaNacimiento(), datos.fechaNacimiento())) {
             distintos.add("fechaNacimiento");
         }
         if (!distintos.isEmpty()) {
-            log.warn("Persona {} {} (id {}) ya existía y los datos recibidos difieren en {}; se mantienen los guardados",
+            log.warn("Persona {} {} (id {}) ya existía y los datos recibidos difieren en {}; no se vincula",
                     existente.getTipoDoc(), existente.getNroDoc(), existente.getId(), distintos);
+            // sin decir qué campo no coincide: si no, se podría adivinar la fecha de a un intento
+            throw new ConflictoException(CodigoError.PERSONA_NO_COINCIDE,
+                    "Ya hay una persona con ese documento y los datos no coinciden: pedile a un administrador que lo revise");
         }
     }
 
+    // sin distinguir mayúsculas, tildes ni espacios de más: «María  José» es «Maria Jose»
     private static boolean mismoTexto(String a, String b) {
         if (a == null || b == null) {
             return a == b;
         }
-        return a.strip().equalsIgnoreCase(b.strip());
+        return comparable(a).equals(comparable(b));
+    }
+
+    private static String comparable(String texto) {
+        return Normalizer.normalize(texto, Normalizer.Form.NFD)
+                .replaceAll("\\p{M}", "")
+                .strip()
+                .replaceAll("\\s+", " ")
+                .toLowerCase(Locale.ROOT);
     }
 }

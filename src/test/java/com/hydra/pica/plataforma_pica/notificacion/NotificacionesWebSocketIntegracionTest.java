@@ -125,6 +125,35 @@ class NotificacionesWebSocketIntegracionTest {
     }
 
     @Test
+    @DisplayName("un cliente no puede publicar en el bracket público: el SEND se rechaza y no le llega a nadie")
+    void sendAlTopicRechazado() throws Exception {
+        Conexion espectador = conectar(null);
+        BlockingQueue<Map<String, Object>> bracket = espectador.suscribir("/topic/torneos/998");
+        esperarSuscripciones();
+        Conexion atacante = conectar(null);
+
+        atacante.sesion.send("/topic/torneos/998", Map.of("tipo", "BRACKET_ACTUALIZADO", "torneoId", 998));
+
+        assertThat(atacante.errores.poll(5, TimeUnit.SECONDS)).isNotNull();
+        assertThat(bracket.poll(1, TimeUnit.SECONDS)).isNull();
+    }
+
+    @Test
+    @DisplayName("un cliente no puede mandarle una notificación a otro usuario por /user/{id}/queue")
+    void sendALaColaDeOtroRechazado() throws Exception {
+        Usuario ana = usuario();
+        BlockingQueue<Map<String, Object>> paraAna = conectar(token(ana)).suscribir(COLA);
+        esperarSuscripciones();
+        Conexion atacante = conectar(token(usuario()));
+
+        atacante.sesion.send("/user/" + ana.getId() + "/queue/notificaciones",
+                Map.of("tipo", "RECLAMO_RESUELTO", "titulo", "Tu cuenta fue suspendida", "enlace", "https://otro.sitio"));
+
+        assertThat(atacante.errores.poll(5, TimeUnit.SECONDS)).isNotNull();
+        assertThat(paraAna.poll(1, TimeUnit.SECONDS)).isNull();
+    }
+
+    @Test
     @DisplayName("un token que no vale corta la conexión")
     void tokenInvalido() {
         assertThatThrownBy(() -> conectar("no-es-un-token")).isInstanceOf(ExecutionException.class);

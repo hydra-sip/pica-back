@@ -28,6 +28,9 @@ import org.springframework.stereotype.Controller;
 
 /**
  * Controlador de WebSocket / STOMP para sincronización en tiempo real y reconexión (HU-305, T305-1).
+ *
+ * La conexión no pide sesión, así que muestra lo mismo que el HTTP público: un torneo o una rifa en borrador o dados
+ * de baja no devuelven nada (sin mensaje).
  */
 @Controller
 @RequiredArgsConstructor
@@ -79,8 +82,14 @@ public class RealtimeWebSocketController {
     }
 
     private EventoTorneoMessage obtenerEstadoTorneo(Long id) {
-        Torneo torneo = torneoRepository.findById(id).orElse(null);
-        EstadoTorneo estado = torneo != null ? torneo.getEstado() : null;
+        // el mismo criterio que BracketService.ver
+        Torneo torneo = torneoRepository.findByIdAndEliminadoEnIsNull(id)
+                .filter(t -> t.getEstado() != EstadoTorneo.BORRADOR)
+                .orElse(null);
+        if (torneo == null) {
+            return null;
+        }
+        EstadoTorneo estado = torneo.getEstado();
         BracketTorneo bracket = null;
         try {
             bracket = bracketService.ver(id);
@@ -102,9 +111,15 @@ public class RealtimeWebSocketController {
     }
 
     private EventoRifaMessage obtenerEstadoRifa(Long id) {
-        Rifa rifa = rifaRepository.findById(id).orElse(null);
-        EstadoRifa estado = rifa != null ? rifa.getEstado() : EstadoRifa.EN_VENTA;
-        Long torneoId = rifa != null && rifa.getTorneo() != null ? rifa.getTorneo().getId() : null;
+        // el mismo criterio que RifaPublicaService
+        Rifa rifa = rifaRepository.findByIdAndEliminadoEnIsNull(id)
+                .filter(r -> r.getEstado() != EstadoRifa.BORRADOR)
+                .orElse(null);
+        if (rifa == null) {
+            return null;
+        }
+        EstadoRifa estado = rifa.getEstado();
+        Long torneoId = rifa.getTorneo() != null ? rifa.getTorneo().getId() : null;
 
         List<Integer> vendidos = numeroRepository.findByIdRifaIdAndEstado(id, EstadoNumero.VENDIDO)
                 .stream()
@@ -112,9 +127,9 @@ public class RealtimeWebSocketController {
                 .toList();
 
         // lo vendido se reparte entre el pozo del torneo y los premios (HU-405)
-        RepartoRifa reparto = rifa != null ? RepartoRifa.de(rifa, vendidos.size()) : null;
-        BigDecimal pozoRifa = reparto != null ? reparto.aPremios() : BigDecimal.ZERO;
-        BigDecimal aporteTorneo = reparto != null ? reparto.alPozoTorneo() : BigDecimal.ZERO;
+        RepartoRifa reparto = RepartoRifa.de(rifa, vendidos.size());
+        BigDecimal pozoRifa = reparto.aPremios();
+        BigDecimal aporteTorneo = reparto.alPozoTorneo();
 
         return new EventoRifaMessage(
                 "SINCRONIZACION",

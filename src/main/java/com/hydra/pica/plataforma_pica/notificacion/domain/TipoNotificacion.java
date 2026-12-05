@@ -15,5 +15,9 @@ public enum TipoNotificacion {
     /** Al organizador, cuando vence el plazo: cuántos se bajaron y cómo quedó la inscripción (CR-01-4). */
     REPROGRAMACION_RESUELTA,
     /** Al organizador y a los árbitros que pueden resolverla: objetaron un resultado (PICA-491). */
-    RESULTADO_OBJETADO
+    RESULTADO_OBJETADO,
+    /** Al jugador que el capitán sumó a la nómina o propuso en un reemplazo: tiene que aceptar o rechazar. */
+    INVITACION_NOMINA,
+    /** Al capitán: un invitado aceptó o rechazó su lugar. */
+    INVITACION_RESPONDIDA
 }

@@ -25,6 +25,7 @@ import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerCo
  * en HTTP (firma y versión de sesión) y la sesión queda a nombre del id del usuario. {@code /user/queue/**} pide
  * sesión: Spring resuelve la cola de cada sesión y la de otro usuario no se alcanza. Suscribirse directo a
  * {@code /queue/**} (el nombre ya resuelto de la cola de una sesión) se rechaza.
+ * Enviar (SEND) se puede solo a {@code /app/**}: los destinos del broker los publica únicamente el back.
  */
 @Configuration
 public class WebSocketSeguridadConfig implements WebSocketMessageBrokerConfigurer {
@@ -52,6 +53,8 @@ public class WebSocketSeguridadConfig implements WebSocketMessageBrokerConfigure
                     autenticar(accesor);
                 } else if (StompCommand.SUBSCRIBE.equals(accesor.getCommand())) {
                     exigirPermiso(accesor);
+                } else if (StompCommand.SEND.equals(accesor.getCommand())) {
+                    exigirDestinoDeLaApp(accesor);
                 }
                 return message;
             }
@@ -89,6 +92,18 @@ public class WebSocketSeguridadConfig implements WebSocketMessageBrokerConfigure
         }
         if (destino.startsWith("/user/") && accesor.getUser() == null) {
             throw new AccessDeniedException("Hace falta iniciar sesión para recibir notificaciones");
+        }
+    }
+
+    /**
+     * El cliente solo le habla a la app ({@code /app/...}). El broker y el resolvedor de {@code /user/...} también
+     * escuchan este canal: sin esto, un SEND a {@code /topic/torneos/7} o a {@code /user/42/queue/notificaciones}
+     * les llegaba a los suscriptores como si lo hubiera publicado el back. Lo que publica el back no pasa por acá.
+     */
+    private void exigirDestinoDeLaApp(StompHeaderAccessor accesor) {
+        String destino = accesor.getDestination();
+        if (destino == null || !destino.startsWith("/app/")) {
+            throw new AccessDeniedException("Solo se puede enviar a /app/...");
         }
     }
 }

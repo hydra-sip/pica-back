@@ -8,6 +8,7 @@ import java.util.stream.Stream;
 
 import com.hydra.pica.plataforma_pica.partido.dto.BracketTorneo;
 import com.hydra.pica.plataforma_pica.partido.event.ResultadoConfirmado;
+import com.hydra.pica.plataforma_pica.inscripcion.event.InscripcionPagada;
 import com.hydra.pica.plataforma_pica.partido.event.PartidoSinPresentes;
 import com.hydra.pica.plataforma_pica.partido.event.ResultadoObjetado;
 import com.hydra.pica.plataforma_pica.partido.service.BracketService;
@@ -259,6 +260,22 @@ class RealtimeEventListenerTest {
         verify(realtimeNotifier).publicarTorneo(eq(1L), captor.capture());
         assertThat(captor.getValue()).extracting(EventoTorneoMessage::tipo, EventoTorneoMessage::partidoId,
                 EventoTorneoMessage::bracket).containsExactly("PARTIDO_SIN_PRESENTES", 10L, bracket);
+    }
+
+    @Test
+    @DisplayName("Una inscripción pagada publica el pozo nuevo en /topic/torneos/{id} (PICA-543)")
+    void inscripcionPagadaPublicaElPozo() {
+        torneo.setEstado(EstadoTorneo.INSCRIPCION_ABIERTA);
+        when(torneoRepository.findById(1L)).thenReturn(Optional.of(torneo));
+        when(bracketService.ver(1L)).thenReturn(bracket);
+        when(pozoTorneoService.calcularPozo(1L)).thenReturn(new BigDecimal("4500.00"));
+
+        listener.onInscripcionPagada(new InscripcionPagada(1L, 30L));
+
+        ArgumentCaptor<EventoTorneoMessage> captor = ArgumentCaptor.forClass(EventoTorneoMessage.class);
+        verify(realtimeNotifier).publicarTorneo(eq(1L), captor.capture());
+        assertThat(captor.getValue()).extracting(EventoTorneoMessage::tipo, EventoTorneoMessage::pozo)
+                .containsExactly("POZO_ACTUALIZADO", new BigDecimal("4500.00"));
     }
 
     @Test

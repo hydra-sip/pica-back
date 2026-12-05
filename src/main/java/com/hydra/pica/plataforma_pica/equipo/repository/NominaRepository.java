@@ -2,6 +2,7 @@ package com.hydra.pica.plataforma_pica.equipo.repository;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 
 import com.hydra.pica.plataforma_pica.equipo.domain.Nomina;
 import com.hydra.pica.plataforma_pica.equipo.domain.NominaId;
@@ -21,6 +22,19 @@ public interface NominaRepository extends JpaRepository<Nomina, NominaId> {
     List<ConteoNomina> contarPorInscripcion(@Param("inscripcionIds") Collection<Long> inscripcionIds);
 
     boolean existsByIdInscripcionIdAndIdUsuarioId(Long inscripcionId, Long usuarioId);
+
+    Optional<Nomina> findByIdInscripcionIdAndIdUsuarioId(Long inscripcionId, Long usuarioId);
+
+    boolean existsByIdInscripcionIdAndIdUsuarioIdAndAceptadaEnIsNull(Long inscripcionId, Long usuarioId);
+
+    /** Si juega o jugó en el equipo: figura aceptado en alguna nómina suya. */
+    boolean existsByIdUsuarioIdAndIdEquipoIdAndAceptadaEnIsNotNull(Long usuarioId, Long equipoId);
+
+    /** De esas inscripciones, en cuáles {@code usuarioId} tiene la invitación a la nómina sin responder. */
+    @Query("select n.id.inscripcionId from Nomina n where n.id.usuarioId = :usuarioId and n.aceptadaEn is null "
+            + "and n.id.inscripcionId in :inscripcionIds")
+    List<Long> conInvitacionPendienteDe(@Param("usuarioId") Long usuarioId,
+            @Param("inscripcionIds") Collection<Long> inscripcionIds);
 
     /** Los jugadores de la nómina de una inscripción, con su persona, en el orden en que se cargaron. */
     @Query("select u from Nomina n join n.usuario u join fetch u.persona where n.id.inscripcionId = :inscripcionId order by n.creadoEn, n.id.usuarioId")

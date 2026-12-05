@@ -22,15 +22,27 @@ import lombok.AccessLevel;
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.Setter;
+import org.hibernate.annotations.Filter;
+import org.hibernate.annotations.FilterDef;
 import org.hibernate.annotations.SQLRestriction;
 
+/**
+ * Baja lógica con {@code eliminadoEn}. Un filtro siempre activo esconde a los dados de baja en las consultas y al
+ * buscar por id (no entran, no aparecen en listados ni búsquedas), pero no al seguir una relación: lo que ya hicieron
+ * (inscripciones, partidos, pronósticos, compras) sigue mostrándolos (PICA-503). Con {@code @SQLRestriction} la
+ * relación quedaba en null y la llave o los grupos de un torneo donde habían jugado daban 500.
+ */
 @Entity
 @Table(name = "usuario")
-@SQLRestriction("eliminado_en IS NULL")
+@FilterDef(name = Usuario.SOLO_VIVOS, defaultCondition = "eliminado_en IS NULL", autoEnabled = true,
+        applyToLoadByKey = false)
+@Filter(name = Usuario.SOLO_VIVOS)
 @Getter
 @Setter
 @EqualsAndHashCode(onlyExplicitlyIncluded = true)
 public class Usuario extends AuditableEntity {
+
+    public static final String SOLO_VIVOS = "usuarioVivo";
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

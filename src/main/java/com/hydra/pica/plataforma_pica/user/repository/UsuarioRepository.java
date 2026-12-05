@@ -22,6 +22,22 @@ public interface UsuarioRepository extends
         JpaRepository<Usuario, Long>, JpaSpecificationExecutor<Usuario>, UsuarioAdminRepositoryCustom,
         VersionesDeSesion {
 
+    /**
+     * Por id, sin los dados de baja (PICA-503). El filtro {@link Usuario#SOLO_VIVOS} no se aplica al buscar por clave,
+     * así que va como consulta, que sí lo aplica: no se puede designar, invitar ni operar sobre un dado de baja.
+     */
+    @Override
+    @Query("select u from Usuario u where u.id = :id")
+    Optional<Usuario> findById(@Param("id") Long id);
+
+    @Override
+    @Query("select count(u) > 0 from Usuario u where u.id = :id")
+    boolean existsById(@Param("id") Long id);
+
+    @Override
+    @Query("select u from Usuario u where u.id in :ids")
+    List<Usuario> findAllById(@Param("ids") Iterable<Long> ids);
+
     /** La persona viaja en la misma consulta (relación a uno: no rompe la paginación). */
     @Override
     @EntityGraph(attributePaths = "persona")
@@ -96,4 +112,12 @@ public interface UsuarioRepository extends
     /** Para la ficha de un usuario (GET /admin/usuarios/{id}): hay que poder verlo para reactivarlo. */
     @Query(value = "SELECT * FROM usuario WHERE id = :id", nativeQuery = true)
     Optional<Usuario> findByIdIncluyendoEliminados(@Param("id") Long id);
+
+    /**
+     * Pone en fila los pedidos de un mismo usuario que reemplazan algo suyo, como su reserva en una rifa: sin esto,
+     * varios a la vez no veían lo que insertaban los otros y se sumaban. FOR NO KEY UPDATE no frena los insert de
+     * otras tablas que apuntan al usuario.
+     */
+    @Query(value = "SELECT id FROM usuario WHERE id = :id FOR NO KEY UPDATE", nativeQuery = true)
+    Long bloquear(@Param("id") Long id);
 }

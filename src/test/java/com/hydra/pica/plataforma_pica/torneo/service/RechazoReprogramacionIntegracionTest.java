@@ -142,7 +142,7 @@ class RechazoReprogramacionIntegracionTest {
                 """, Long.class, porEquipos, equipo);
         for (Long integrante : List.of(capitan, companero)) {
             jdbc.update("INSERT INTO usuario_equipo (usuario_id, equipo_id) VALUES (?, ?)", integrante, equipo);
-            jdbc.update("INSERT INTO nomina (inscripcion_id, usuario_id, equipo_id) VALUES (?, ?, ?)", deEquipo,
+            jdbc.update("INSERT INTO nomina (inscripcion_id, usuario_id, equipo_id, aceptada_en) VALUES (?, ?, ?, now())", deEquipo,
                     integrante, equipo);
         }
         entityManager.clear();

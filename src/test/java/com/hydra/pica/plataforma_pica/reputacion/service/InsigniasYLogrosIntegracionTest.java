@@ -23,6 +23,7 @@ import com.hydra.pica.plataforma_pica.common.error.NoEncontradoException;
 import com.hydra.pica.plataforma_pica.inscripcion.dto.InscripcionEquipoRequest;
 import com.hydra.pica.plataforma_pica.inscripcion.dto.ReemplazoRequest;
 import com.hydra.pica.plataforma_pica.inscripcion.service.InscripcionService;
+import com.hydra.pica.plataforma_pica.inscripcion.service.InvitacionInscripcionService;
 import com.hydra.pica.plataforma_pica.inscripcion.service.ReemplazoInscripcionService;
 import com.hydra.pica.plataforma_pica.partido.dto.PartidoBracket;
 import com.hydra.pica.plataforma_pica.partido.dto.ResultadoRequest;
@@ -92,6 +93,7 @@ class InsigniasYLogrosIntegracionTest {
     @Autowired private TorneoService torneoService;
     @Autowired private ArbitrosTorneoService arbitrosService;
     @Autowired private InscripcionService inscripcionService;
+    @Autowired private InvitacionInscripcionService invitaciones;
     @Autowired private ReemplazoInscripcionService reemplazoInscripcionService;
     @Autowired private BracketService bracketService;
     @Autowired private ResultadoService resultadoService;
@@ -284,6 +286,7 @@ class InsigniasYLogrosIntegracionTest {
         Long eqA = inscribirEquipo(torneoEq, capitanA, "Equipo Alfa", saleA);
         inscribirEquipo(torneoEq, capitanB, "Equipo Beta", compB);
         reemplazoInscripcionService.reemplazar(capitanA, eqA, new ReemplazoRequest(saleA, entraA));
+        invitaciones.aceptar(entraA, eqA);
 
         jdbc.update("UPDATE torneo SET estado = 'INSCRIPCION_CERRADA' WHERE id = ?", torneoEq);
         entityManager.flush();
@@ -502,6 +505,7 @@ class InsigniasYLogrosIntegracionTest {
     private Long inscribirEquipo(Long torneoId, Long capitan, String nombre, Long companiero) {
         Long id = inscripcionService.crear(capitan, torneoId,
                 new InscripcionEquipoRequest(null, nombre, List.of(capitan, companiero))).id();
+        invitaciones.aceptar(companiero, id);
         inscripcionService.confirmar(capitan, id, true);
         return id;
     }

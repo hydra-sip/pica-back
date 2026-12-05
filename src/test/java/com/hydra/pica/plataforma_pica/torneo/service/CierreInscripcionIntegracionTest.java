@@ -310,7 +310,7 @@ class CierreInscripcionIntegracionTest {
     }
 
     private void enNomina(long inscripcionId, Long usuarioId, long equipoId) {
-        jdbc.update("INSERT INTO nomina (inscripcion_id, usuario_id, equipo_id) VALUES (?, ?, ?)", inscripcionId, usuarioId, equipoId);
+        jdbc.update("INSERT INTO nomina (inscripcion_id, usuario_id, equipo_id, aceptada_en) VALUES (?, ?, ?, now())", inscripcionId, usuarioId, equipoId);
     }
 
     private ApiException assertError(ThrowingCallable accion, HttpStatus status, CodigoError codigo) {

@@ -115,6 +115,25 @@ class VentaRifaConcurrenteIntegracionTest {
                 Integer.class)).isEqualTo(1);
     }
 
+    // PICA-536: el tope de la reserva (10) no se saltea mandando varias a la vez; cada una reemplaza a la anterior
+    @RepeatedTest(3)
+    void variasReservasDelMismoUsuarioALaVezNoPasanElTope() throws Exception {
+        Long a = usuario("a_venta_conc");
+        List<Callable<?>> reservas = new ArrayList<>();
+        for (int i = 0; i < 8; i++) {
+            List<Integer> numeros = new ArrayList<>();
+            for (int n = 1; n <= 10; n++) {
+                numeros.add(i * 10 + n);
+            }
+            reservas.add(() -> ventaRifaService.reservar(a, rifa, numeros));
+        }
+
+        aLaVez(reservas.toArray(new Callable<?>[0]));
+
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM numero WHERE rifa_id = ? AND reservado_por = ?",
+                Integer.class, rifa, a)).isEqualTo(10);
+    }
+
     // RNF-CON-01: cincuenta compradores van a la vez por el mismo número y solo uno se lo lleva
     @Test
     void cincuentaComprasDelMismoNumeroConcretanUnaSolaYLasDemasRecibenNumeroNoDisponible() throws Exception {

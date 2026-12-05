@@ -26,6 +26,7 @@ import com.hydra.pica.plataforma_pica.inscripcion.dto.InscripcionResumen;
 import com.hydra.pica.plataforma_pica.inscripcion.dto.TorneoDeInscripcion;
 import com.hydra.pica.plataforma_pica.torneo.domain.EstadoTorneo;
 import com.hydra.pica.plataforma_pica.inscripcion.service.InscripcionService;
+import com.hydra.pica.plataforma_pica.inscripcion.service.InvitacionInscripcionService;
 import com.hydra.pica.plataforma_pica.inscripcion.service.PagoInscripcionService;
 import com.hydra.pica.plataforma_pica.inscripcion.service.ReemplazoInscripcionService;
 import org.junit.jupiter.api.DisplayName;
@@ -61,6 +62,9 @@ class InscripcionMiasControllerTest {
 
     @MockitoBean
     private PagoInscripcionService pagoInscripcionService;
+
+    @MockitoBean
+    private InvitacionInscripcionService invitacionInscripcionService;
 
     @MockitoBean
     private ReemplazoInscripcionService reemplazoInscripcionService;
@@ -116,9 +120,9 @@ class InscripcionMiasControllerTest {
         when(currentUserProvider.getCurrentUserId()).thenReturn(Optional.of(PARTICIPANTE));
         when(inscripcionService.listarMias(eq(PARTICIPANTE), eq(null), any(Pageable.class))).thenReturn(new PageImpl<>(List.of(
                 new InscripcionResumen(7L, 3L, TORNEO, null, EstadoInscripcion.PENDIENTE_PAGO, CREADA, CREADA,
-                        new EquipoInscripto(9L, "Los Halcones", 5L), RolEnInscripcion.JUGADOR),
+                        new EquipoInscripto(9L, "Los Halcones", 5L), RolEnInscripcion.JUGADOR, false),
                 new InscripcionResumen(6L, 2L, TORNEO, PARTICIPANTE, EstadoInscripcion.BORRADOR, CREADA, CREADA, null,
-                        RolEnInscripcion.INDIVIDUAL)),
+                        RolEnInscripcion.INDIVIDUAL, false)),
                 PageRequest.of(0, 20), 2));
 
         mockMvc.perform(get("/api/v1/inscripciones/mias"))

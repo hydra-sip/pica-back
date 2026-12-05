@@ -42,6 +42,7 @@ import com.hydra.pica.plataforma_pica.inscripcion.dto.ReemplazoRequest;
 import com.hydra.pica.plataforma_pica.inscripcion.dto.RepartoIntegrante;
 import com.hydra.pica.plataforma_pica.inscripcion.dto.ResumenPago;
 import com.hydra.pica.plataforma_pica.inscripcion.service.InscripcionService;
+import com.hydra.pica.plataforma_pica.inscripcion.service.InvitacionInscripcionService;
 import com.hydra.pica.plataforma_pica.inscripcion.service.PagoInscripcionService;
 import com.hydra.pica.plataforma_pica.inscripcion.service.ReemplazoInscripcionService;
 import com.hydra.pica.plataforma_pica.user.dto.UsuarioPublico;
@@ -79,6 +80,9 @@ class InscripcionControllerTest {
     private PagoInscripcionService pagoInscripcionService;
 
     @MockitoBean
+    private InvitacionInscripcionService invitacionInscripcionService;
+
+    @MockitoBean
     private ReemplazoInscripcionService reemplazoInscripcionService;
 
     @MockitoBean
@@ -93,6 +97,32 @@ class InscripcionControllerTest {
         mockMvc.perform(post("/api/v1/inscripciones/7/reemplazos")).andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/v1/inscripciones/7/reemplazos")).andExpect(status().isUnauthorized());
         verifyNoInteractions(inscripcionService, pagoInscripcionService, reemplazoInscripcionService);
+    }
+
+    @Test
+    @WithMockUser(authorities = "ROL_VER")
+    @DisplayName("El invitado acepta y rechaza sin INSCRIPCION_GESTIONAR: el usuario sale de la sesión")
+    void aceptaYRechazaLaInvitacion() throws Exception {
+        when(currentUserProvider.getCurrentUserId()).thenReturn(Optional.of(PARTICIPANTE));
+        when(invitacionInscripcionService.aceptar(PARTICIPANTE, 7L)).thenReturn(borradorDeEquipo());
+
+        mockMvc.perform(put("/api/v1/inscripciones/7/invitacion"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(7))
+                .andExpect(jsonPath("$.pendientes").isArray());
+        mockMvc.perform(delete("/api/v1/inscripciones/7/invitacion"))
+                .andExpect(status().isNoContent());
+
+        verify(invitacionInscripcionService).aceptar(PARTICIPANTE, 7L);
+        verify(invitacionInscripcionService).rechazar(PARTICIPANTE, 7L);
+    }
+
+    @Test
+    @DisplayName("Responder una invitación pide sesión")
+    void responderLaInvitacionPideSesion() throws Exception {
+        mockMvc.perform(put("/api/v1/inscripciones/7/invitacion")).andExpect(status().isUnauthorized());
+        mockMvc.perform(delete("/api/v1/inscripciones/7/invitacion")).andExpect(status().isUnauthorized());
+        verifyNoInteractions(invitacionInscripcionService);
     }
 
     @Test
@@ -248,7 +278,7 @@ class InscripcionControllerTest {
         UsuarioPublico entra = new UsuarioPublico(9L, "entra", "Entra", "Jugador");
         when(reemplazoInscripcionService.reemplazos(PARTICIPANTE, 7L))
                 .thenReturn(List.of(new ReemplazoDetalle(sale, entra, CREADA, new UsuarioPublico(PARTICIPANTE,
-                        "capitan", "Capitán", "Test"))));
+                        "capitan", "Capitán", "Test"), false)));
 
         mockMvc.perform(get("/api/v1/inscripciones/7/reemplazos"))
                 .andExpect(status().isOk())
@@ -322,7 +352,7 @@ class InscripcionControllerTest {
         when(currentUserProvider.getCurrentUserId()).thenReturn(Optional.of(PARTICIPANTE));
         when(inscripcionService.confirmar(PARTICIPANTE, 7L, true))
                 .thenReturn(new InscripcionDetalle(7L, 3L, TORNEO, PARTICIPANTE, EstadoInscripcion.PENDIENTE_PAGO, CREADA, CREADA, CREADA, null, null, null,
-                        RolEnInscripcion.INDIVIDUAL));
+                        RolEnInscripcion.INDIVIDUAL, null, null));
 
         mockMvc.perform(put("/api/v1/inscripciones/7/confirmar").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"reglamentoAceptado\":true}"))
@@ -441,7 +471,7 @@ class InscripcionControllerTest {
         when(currentUserProvider.getCurrentUserId()).thenReturn(Optional.of(PARTICIPANTE));
         when(pagoInscripcionService.pagar(PARTICIPANTE, 7L))
                 .thenReturn(new InscripcionDetalle(7L, 3L, TORNEO, PARTICIPANTE, EstadoInscripcion.CONFIRMADA, CREADA, CREADA, CREADA, null, null, null,
-                        RolEnInscripcion.INDIVIDUAL));
+                        RolEnInscripcion.INDIVIDUAL, null, null));
 
         mockMvc.perform(post("/api/v1/inscripciones/7/pago"))
                 .andExpect(status().isOk())
@@ -685,11 +715,12 @@ class InscripcionControllerTest {
     private InscripcionDetalle borradorDeEquipo() {
         return new InscripcionDetalle(7L, 3L, TORNEO, null, EstadoInscripcion.BORRADOR, null, CREADA, CREADA,
                 new InscripcionDetalle.EquipoInscripto(4L, "Los Halcones", PARTICIPANTE),
-                List.of(new UsuarioPublico(PARTICIPANTE, "capitan", "Ana", "Paz")), null, RolEnInscripcion.CAPITAN);
+                List.of(new UsuarioPublico(PARTICIPANTE, "capitan", "Ana", "Paz")), null, RolEnInscripcion.CAPITAN,
+                List.of(), null);
     }
 
     private InscripcionDetalle detalle() {
         return new InscripcionDetalle(7L, 3L, TORNEO, PARTICIPANTE, EstadoInscripcion.BORRADOR, null, CREADA, CREADA, null, null, null,
-                RolEnInscripcion.INDIVIDUAL);
+                RolEnInscripcion.INDIVIDUAL, null, null);
     }
 }

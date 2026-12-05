@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Instant;
+import java.util.List;
 
 import com.hydra.pica.plataforma_pica.common.config.RelojConfig;
 import com.hydra.pica.plataforma_pica.TestcontainersConfiguration;
@@ -11,27 +12,39 @@ import com.hydra.pica.plataforma_pica.common.config.AdminConfig;
 import com.hydra.pica.plataforma_pica.common.config.JpaAuditingConfig;
 import com.hydra.pica.plataforma_pica.common.error.CodigoError;
 import com.hydra.pica.plataforma_pica.common.error.ConflictoException;
+import com.hydra.pica.plataforma_pica.common.error.ProhibidoException;
 import com.hydra.pica.plataforma_pica.common.security.SecurityContextCurrentUserProvider;
 import com.hydra.pica.plataforma_pica.control.service.AuditoriaService;
 import com.hydra.pica.plataforma_pica.control.service.BloqueoService;
 import com.hydra.pica.plataforma_pica.user.domain.EstadoGeneral;
 import com.hydra.pica.plataforma_pica.user.domain.EstadoUsuario;
 import com.hydra.pica.plataforma_pica.user.domain.Persona;
+import com.hydra.pica.plataforma_pica.user.domain.Permiso;
 import com.hydra.pica.plataforma_pica.user.domain.Usuario;
+import com.hydra.pica.plataforma_pica.user.domain.UsuarioRol;
 import com.hydra.pica.plataforma_pica.user.dto.UsuarioDetalle;
 import com.hydra.pica.plataforma_pica.user.dto.UsuarioUpdateRequest;
 import com.hydra.pica.plataforma_pica.user.dto.UsuarioUpdateRequest.EstadoEditable;
+import com.hydra.pica.plataforma_pica.user.repository.PermisoRepository;
 import com.hydra.pica.plataforma_pica.user.repository.PersonaRepository;
+import com.hydra.pica.plataforma_pica.user.repository.RolRepository;
 import com.hydra.pica.plataforma_pica.user.repository.UsuarioRepository;
+import com.hydra.pica.plataforma_pica.user.repository.UsuarioRolRepository;
 import jakarta.persistence.EntityManager;
 import org.hibernate.exception.ConstraintViolationException;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
@@ -49,6 +62,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
         TestcontainersConfiguration.class,
         AdminConfig.class,
         UsuarioEdicionService.class,
+        PermisoService.class,
         BloqueoService.class,
         AuditoriaService.class
 })
@@ -62,6 +76,15 @@ class UsuarioEdicionServiceIntegracionTest {
     private final UsuarioRepository usuarioRepository;
     private final EntityManager entityManager;
 
+    @Autowired private RolRepository rolRepository;
+    @Autowired private UsuarioRolRepository usuarioRolRepository;
+    @Autowired private PermisoRepository permisoRepository;
+
+    @AfterEach
+    void salir() {
+        SecurityContextHolder.clearContext();
+    }
+
     @Autowired
     UsuarioEdicionServiceIntegracionTest(
             UsuarioEdicionService servicio,
@@ -72,6 +95,42 @@ class UsuarioEdicionServiceIntegracionTest {
         this.personaRepository = personaRepository;
         this.usuarioRepository = usuarioRepository;
         this.entityManager = entityManager;
+    }
+
+    // --- permisos del usuario que se toca -----------------------------------------
+
+    // bloqueado o sin verificar también: si no, se lo bloqueaba por un minuto, se le reseteaba la clave y al vencer
+    // el bloqueo se entraba como él
+    @ParameterizedTest
+    @EnumSource(value = EstadoUsuario.class, names = {"ACTIVO", "BLOQUEADO", "PENDIENTE_VERIFICACION"})
+    @DisplayName("un Administrador no le resetea la clave ni le cambia el mail a un Super Usuario: 403 SIN_PERMISO")
+    void administradorNoTomaUnSuperUsuario(EstadoUsuario estado) {
+        Usuario superUsuario = usuario("edicion.super", persona("Sara", "Super", "70000001"), estado);
+        UsuarioRol asignacion = new UsuarioRol(superUsuario, rolRepository.findByNombre("SUPER_USUARIO").orElseThrow());
+        asignacion.setAsignadoEn(Instant.now());
+        asignacion.setAsignadoPor("test");
+        usuarioRolRepository.saveAndFlush(asignacion);
+        // los permisos de ADMINISTRADOR en el seed: todos menos crear, editar y eliminar roles
+        List<String> deAdministrador = permisoRepository.findAllByOrderByIdAsc().stream()
+                .map(Permiso::getCodigo)
+                .filter(codigo -> !List.of("ROL_CREAR", "ROL_EDITAR", "ROL_ELIMINAR").contains(codigo))
+                .toList();
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken("999999", null,
+                deAdministrador.stream().map(SimpleGrantedAuthority::new).toList()));
+
+        assertThatThrownBy(() -> servicio.resetearPassword(superUsuario.getId(), "Temporal1"))
+                .isInstanceOfSatisfying(ProhibidoException.class, e -> {
+                    assertThat(e.getCodigo()).isEqualTo(CodigoError.SIN_PERMISO);
+                    assertThat(e.getPropiedades()).containsEntry("permisos",
+                            List.of("ROL_CREAR", "ROL_EDITAR", "ROL_ELIMINAR"));
+                });
+        assertThatThrownBy(() -> servicio.modificar(superUsuario.getId(),
+                pedido("edicion.super", "otro.mail@example.com", superUsuario.getPersona().getId())))
+                .isInstanceOf(ProhibidoException.class)
+                .extracting("codigo").isEqualTo(CodigoError.SIN_PERMISO);
+        entityManager.clear();
+        assertThat(usuarioRepository.findById(superUsuario.getId()).orElseThrow().getEmail())
+                .isEqualTo("edicion.super@example.com");
     }
 
     // --- reactivar y baja --------------------------------------------------------

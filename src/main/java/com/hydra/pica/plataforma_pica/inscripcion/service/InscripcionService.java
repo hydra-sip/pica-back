@@ -6,6 +6,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -35,7 +36,9 @@ import com.hydra.pica.plataforma_pica.inscripcion.dto.InscripcionDetalle;
 import com.hydra.pica.plataforma_pica.inscripcion.dto.InscripcionEquipoRequest;
 import com.hydra.pica.plataforma_pica.inscripcion.dto.InscripcionResumen;
 import com.hydra.pica.plataforma_pica.inscripcion.dto.RepartoIntegrante;
+import com.hydra.pica.plataforma_pica.inscripcion.event.JugadoresInvitados;
 import com.hydra.pica.plataforma_pica.inscripcion.repository.InscripcionRepository;
+import com.hydra.pica.plataforma_pica.inscripcion.repository.ReemplazoRepository;
 import com.hydra.pica.plataforma_pica.torneo.domain.TipoParticipante;
 import com.hydra.pica.plataforma_pica.torneo.domain.Torneo;
 import com.hydra.pica.plataforma_pica.torneo.repository.TorneoRepository;
@@ -43,6 +46,7 @@ import com.hydra.pica.plataforma_pica.user.domain.Usuario;
 import com.hydra.pica.plataforma_pica.user.dto.UsuarioPublico;
 import com.hydra.pica.plataforma_pica.user.repository.UsuarioRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -79,8 +83,10 @@ public class InscripcionService {
     private final UsuarioRepository usuarioRepository;
     private final EquipoRepository equipoRepository;
     private final NominaRepository nominaRepository;
+    private final ReemplazoRepository reemplazoRepository;
     private final AuditoriaRepository auditoriaRepository;
     private final InscripcionComun comun;
+    private final ApplicationEventPublisher eventos;
     private final Clock clock;
 
     /**
@@ -164,17 +170,35 @@ public class InscripcionService {
         List<Usuario> jugadores = jugadoresDe(capitan, request.nomina());
         validarJugadoresLibres(torneo, jugadores, id);
 
+        // los que ya estaban en la nómina conservan su respuesta (aceptada o pendiente); los nuevos quedan invitados
+        Map<Long, Instant> anteriores = new HashMap<>();
         if (id != null) {
+            List<Nomina> vieja = nominaRepository.findAllByIdInscripcionId(id);
+            vieja.forEach(fila -> anteriores.put(fila.getId().getUsuarioId(), fila.getAceptadaEn()));
             // la FK compuesta de la nómina ata cada fila al equipo de la inscripción: primero se borra la
             // nómina vieja y recién después se cambia el equipo
-            nominaRepository.deleteAll(nominaRepository.findAllByIdInscripcionId(id));
+            nominaRepository.deleteAll(vieja);
             nominaRepository.flush();
         }
         Equipo equipo = existente != null ? existente : crearEquipo(capitan, request.nombreEquipoNuevo());
-        comun.sumarAlEquipo(equipo, jugadores);
+        // el capitán no se invita a sí mismo: entra aceptado
+        Map<Long, Instant> aceptadas = new HashMap<>();
+        anteriores.forEach((usuario, aceptada) -> {
+            if (aceptada != null) {
+                aceptadas.put(usuario, aceptada);
+            }
+        });
+        aceptadas.putIfAbsent(capitan.getId(), Instant.now(clock));
+        comun.sumarAlEquipo(equipo, jugadores.stream().filter(j -> aceptadas.containsKey(j.getId())).toList());
+        jugadores.stream().filter(j -> !aceptadas.containsKey(j.getId())).forEach(j -> comun.invitarAlEquipo(equipo, j));
         inscripcion.setEquipo(equipo);
         Inscripcion guardada = guardarTraduciendoDuplicada(inscripcion);
-        guardarNomina(guardada, equipo, jugadores);
+        guardarNomina(guardada, equipo, jugadores, aceptadas);
+        List<Long> invitados = jugadores.stream().map(Usuario::getId)
+                .filter(jugador -> !aceptadas.containsKey(jugador) && !anteriores.containsKey(jugador)).toList();
+        if (!invitados.isEmpty()) {
+            eventos.publishEvent(new JugadoresInvitados(guardada.getId(), invitados, false));
+        }
         return guardada;
     }
 
@@ -268,12 +292,15 @@ public class InscripcionService {
     }
 
     // el reparto del premio arranca en partes iguales, con el sobrante al capitán (CR-05)
-    private void guardarNomina(Inscripcion inscripcion, Equipo equipo, List<Usuario> jugadores) {
+    // {@code aceptadas}: cuándo aceptó cada uno; el que no figura queda con la invitación pendiente
+    private void guardarNomina(Inscripcion inscripcion, Equipo equipo, List<Usuario> jugadores,
+            Map<Long, Instant> aceptadas) {
         Map<Long, BigDecimal> reparto = RepartoPremio.partesIguales(jugadores.stream().map(Usuario::getId).toList(),
                 equipo.getCapitan().getId());
         for (Usuario jugador : jugadores) {
-            nominaRepository.save(new Nomina(jugador.getId(), equipo.getId(), inscripcion.getId(),
-                    reparto.get(jugador.getId())));
+            Nomina fila = new Nomina(jugador.getId(), equipo.getId(), inscripcion.getId(), reparto.get(jugador.getId()));
+            fila.setAceptadaEn(aceptadas.get(jugador.getId()));
+            nominaRepository.save(fila);
         }
         nominaRepository.flush();
     }
@@ -376,7 +403,8 @@ public class InscripcionService {
     public InscripcionDetalle detalle(Long usuarioId, Long id) {
         Inscripcion inscripcion = comun.buscar(id);
         boolean organiza = inscripcion.getTorneo().getOrganizador().getId().equals(usuarioId);
-        if (!organiza && !comun.esDe(inscripcion, usuarioId) && !comun.figuraEnLaNomina(inscripcion, usuarioId)) {
+        if (!organiza && !comun.esDe(inscripcion, usuarioId) && !comun.figuraEnLaNomina(inscripcion, usuarioId)
+                && !comun.tieneReemplazoPendiente(inscripcion, usuarioId)) {
             throw comun.noEncontrada(id);
         }
         return comun.detalleDe(inscripcion, usuarioId);
@@ -427,8 +455,12 @@ public class InscripcionService {
         comun.validarOrganizadorNoBloqueado(torneo);
         if (inscripcion.esDeEquipo()) {
             validarNomina(inscripcion, torneo);
-        } else if (inscripcionRepository.existsByTorneoIdAndUsuarioIdAndEstadoIn(torneoId, usuarioId, ACTIVAS)) {
-            throw duplicadaPorActiva(torneoId, usuarioId);
+        } else {
+            // lo pudieron designar árbitro con el borrador ya creado: la designación solo mira las activas (PICA-539)
+            comun.validarQueNoOrganiza(torneo, usuarioId);
+            if (inscripcionRepository.existsByTorneoIdAndUsuarioIdAndEstadoIn(torneoId, usuarioId, ACTIVAS)) {
+                throw duplicadaPorActiva(torneoId, usuarioId);
+            }
         }
         comun.validarCupo(torneo);
         inscripcion.setEstado(gratis ? EstadoInscripcion.CONFIRMADA : EstadoInscripcion.PENDIENTE_PAGO);
@@ -459,7 +491,11 @@ public class InscripcionService {
 
     // El tamaño de la nómina se valida acá y no en el borrador, que puede estar incompleto. El capitán cuenta
     // dentro de la nómina, y cada jugador tiene que seguir activo, sin bloqueo y sin otra inscripción activa.
-    private void validarNomina(Inscripcion inscripcion, Torneo torneo) {
+    /**
+     * La nómina cumple el torneo: tamaño, capitán, todos aceptaron, ninguno bloqueado ni dado de baja y ninguno en otra
+     * inscripción. Al confirmar y otra vez al pagar, porque en el medio pueden cambiar el torneo o los jugadores.
+     */
+    void validarNomina(Inscripcion inscripcion, Torneo torneo) {
         List<Usuario> jugadores = nominaRepository.jugadoresDe(inscripcion.getId());
         if (jugadores.size() < torneo.getTamanioEquipo() || jugadores.size() > torneo.getNominaMaxima()) {
             throw new ConflictoException(CodigoError.NOMINA_INVALIDA, "La nómina tiene " + jugadores.size()
@@ -468,6 +504,17 @@ public class InscripcionService {
         Long capitanId = inscripcion.titular().getId();
         if (jugadores.stream().noneMatch(jugador -> jugador.getId().equals(capitanId))) {
             throw new ConflictoException(CodigoError.NOMINA_INVALIDA, "El capitán tiene que figurar en la nómina");
+        }
+        // nadie juega sin haber aceptado la invitación del capitán
+        Set<Long> sinAceptar = nominaRepository.findAllByIdInscripcionId(inscripcion.getId()).stream()
+                .filter(fila -> !fila.estaAceptada()).map(fila -> fila.getId().getUsuarioId())
+                .collect(Collectors.toSet());
+        List<UsuarioPublico> pendientes = jugadores.stream().filter(jugador -> sinAceptar.contains(jugador.getId()))
+                .map(UsuarioPublico::desde).toList();
+        if (!pendientes.isEmpty()) {
+            throw new ConflictoException(CodigoError.NOMINA_PENDIENTE, "Falta que " + pendientes.size()
+                    + " jugador(es) de la nómina acepten la invitación")
+                    .con("pendientes", pendientes);
         }
         jugadores.forEach(comun::validarUsuario);
         validarJugadoresLibres(torneo, jugadores, inscripcion.getId());
@@ -504,7 +551,14 @@ public class InscripcionService {
     @Transactional(readOnly = true)
     public Page<InscripcionResumen> listarMias(Long usuarioId, Long torneoId, Pageable pageable) {
         Pageable masNuevaPrimero = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), Sort.by(Sort.Direction.DESC, "id"));
-        return inscripcionRepository.buscarMias(usuarioId, torneoId, masNuevaPrimero).map(i -> InscripcionResumen.de(i, usuarioId));
+        Page<Inscripcion> pagina = inscripcionRepository.buscarMias(usuarioId, torneoId, masNuevaPrimero);
+        List<Long> ids = pagina.getContent().stream().map(Inscripcion::getId).toList();
+        Set<Long> invitado = new HashSet<>();
+        if (!ids.isEmpty()) {
+            invitado.addAll(nominaRepository.conInvitacionPendienteDe(usuarioId, ids));
+            invitado.addAll(reemplazoRepository.conReemplazoPendienteDe(usuarioId, ids));
+        }
+        return pagina.map(i -> InscripcionResumen.de(i, usuarioId, invitado.contains(i.getId())));
     }
 
     /**

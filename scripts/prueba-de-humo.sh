@@ -3,18 +3,12 @@
 # una API levantada, compara cada código HTTP con el que espera el contrato y al terminar borra de la
 # base todo lo que creó. La API solo hace bajas lógicas: por eso la limpieza va por SQL.
 #
-#   scripts/prueba-de-humo.sh            # local: localhost:8080 y el Postgres de docker-compose.yml
-#
-#   PICA_URL=https://pica-hydra.duckdns.org \
-#   PICA_SSH="-i $HOME/.ssh/pica-staging.pem ubuntu@pica-hydra.duckdns.org" \
-#   scripts/prueba-de-humo.sh            # staging (el CI lo corre solo después de cada deploy)
+#   scripts/prueba-de-humo.sh            # localhost:8080 y el Postgres de docker-compose.yml
 #
 # Variables:
 #   PICA_URL             default http://localhost:8080
-#   PICA_SSH             argumentos de ssh para llegar a la instancia; la limpieza corre psql en el
-#                        contenedor db de /opt/pica. Sin esto usa el Postgres local.
 #   PICA_ADMIN_USER      default admin
-#   PICA_ADMIN_PASSWORD  si no está: con PICA_SSH se lee del .env de la instancia; si no, se pide
+#   PICA_ADMIN_PASSWORD  si no está, se pide
 #   PICA_DB_CONTAINER    contenedor del Postgres local, default tournament_postgres
 #
 # Necesita bash 4, curl, jq y openssl. Sale con 1 si un paso no da lo que dice el contrato, si
@@ -33,8 +27,8 @@ for comando in curl jq openssl; do
 done
 
 ES_LOCAL='^https?://(localhost|127\.0\.0\.1)(:|/|$)'
-if [[ -z ${PICA_SSH:-} && ! $URL =~ $ES_LOCAL ]]; then
-    echo "Para limpiar en $URL hace falta PICA_SSH (sin eso limpiaría la base local)" >&2
+if [[ ! $URL =~ $ES_LOCAL ]]; then
+    echo "La limpieza borra en el Postgres local: $URL tiene que ser una API local" >&2
     exit 1
 fi
 
@@ -59,39 +53,14 @@ CLAVE_3=$(clave)
 
 # --- Base de datos (solo para la limpieza) -----------------------------------------------------
 
-read -r -d '' PSQL_REMOTO <<'EOF' || true
-cd /opt/pica || exit 1
-if docker info >/dev/null 2>&1; then d=docker; else d="sudo -n docker"; fi
-exec $d compose exec -T db sh -c 'exec psql -X -q -t -A -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
-EOF
-
-read -r -d '' CLAVE_REMOTA <<'EOF' || true
-{ cat /opt/pica/.env 2>/dev/null || sudo -n cat /opt/pica/.env; } \
-    | sed -n 's/^ADMIN_INITIAL_PASSWORD=//p' | sed -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/"
-EOF
-
-# PICA_SSH son varios argumentos a propósito (-i clave usuario@host)
-remoto() {
-    # shellcheck disable=SC2086
-    ssh -o BatchMode=yes $PICA_SSH "$1"
-}
-
 sql() {
-    if [[ -n ${PICA_SSH:-} ]]; then
-        remoto "$PSQL_REMOTO"
-    else
-        docker exec -i "${PICA_DB_CONTAINER:-tournament_postgres}" \
-            psql -X -q -t -A -v ON_ERROR_STOP=1 -U postgres -d tournament_db
-    fi
+    docker exec -i "${PICA_DB_CONTAINER:-tournament_postgres}" \
+        psql -X -q -t -A -v ON_ERROR_STOP=1 -U postgres -d tournament_db
 }
 
-if [[ -z ${PICA_ADMIN_PASSWORD:-} ]]; then
-    if [[ -n ${PICA_SSH:-} ]]; then
-        PICA_ADMIN_PASSWORD=$(remoto "$CLAVE_REMOTA")
-    elif [[ -t 0 ]]; then
-        read -rsp "Clave de $ADMIN_USER: " PICA_ADMIN_PASSWORD
-        echo
-    fi
+if [[ -z ${PICA_ADMIN_PASSWORD:-} && -t 0 ]]; then
+    read -rsp "Clave de $ADMIN_USER: " PICA_ADMIN_PASSWORD
+    echo
 fi
 [[ -n ${PICA_ADMIN_PASSWORD:-} ]] || { echo "Falta la clave del admin (PICA_ADMIN_PASSWORD)" >&2; exit 1; }
 export PICA_ADMIN_PASSWORD    # jq la lee del entorno: como argumento se vería en ps
@@ -198,6 +167,7 @@ DELETE FROM usuario_equipo
     WHERE equipo_id IN (SELECT id FROM equipo WHERE capitan_id IN (SELECT id FROM humo_u));
 DELETE FROM equipo WHERE capitan_id IN (SELECT id FROM humo_u);
 DELETE FROM torneo WHERE id IN (SELECT id FROM humo_tor);
+DELETE FROM notificacion WHERE usuario_id IN (SELECT id FROM humo_u);
 DELETE FROM usuario_rol WHERE usuario_id IN (SELECT id FROM humo_u) OR rol_id IN (SELECT id FROM humo_r);
 DELETE FROM rol_permiso WHERE rol_id IN (SELECT id FROM humo_r);
 DELETE FROM usuario WHERE id IN (SELECT id FROM humo_u);
@@ -264,7 +234,7 @@ pedir 201 POST /api/v1/auth/registro "" "" "$(jq -nc \
       tipoDoc: "DNI", nroDoc: $d, fechaNacimiento: "1990-05-17"}')"
 # Si la base que se va a limpiar no es la de la API, mejor enterarse ahora
 [[ $(sql <<<"SELECT count(*) FROM usuario WHERE username = '$USER_REG';") == 1 ]] \
-    || { echo "    ✗ el usuario del registro no está en la base que se limpia: ¿PICA_SSH apunta a otra?"; exit 1; }
+    || { echo "    ✗ el usuario del registro no está en la base que se limpia: ¿la API usa otra base?"; exit 1; }
 pedir 202 POST /api/v1/auth/reenviar-verificacion "" "" "$(jq -nc --arg u "$USER_REG" '{email: ($u + "@example.com")}')"
 pedir 400:TOKEN_INVALIDO GET /api/v1/auth/verificar "/api/v1/auth/verificar?token=no-existe"
 pedir 400:CODIGO_INVALIDO POST /api/v1/auth/exchange "" "" '{"code":"no-existe"}'
@@ -502,6 +472,14 @@ pedir 409:NOMINA_INVALIDA PUT /api/v1/inscripciones/{id}/confirmar "/api/v1/insc
 EQUIPO_ID=$(campo .equipo.id)
 pedir 200 PUT /api/v1/inscripciones/{id} "/api/v1/inscripciones/$INSCRIPCION_ID" "$USUARIO" \
     "$(jq -nc --argjson e "$EQUIPO_ID" --argjson s "$SALE_ID" '{equipoId: $e, nomina: [$s]}')"
+# el que sumó el capitán queda invitado: hasta que acepte no se confirma
+pedir 409:NOMINA_PENDIENTE PUT /api/v1/inscripciones/{id}/confirmar "/api/v1/inscripciones/$INSCRIPCION_ID/confirmar" "$USUARIO" '{"reglamentoAceptado":true}'
+pedir 404:INVITACION_NO_ENCONTRADA PUT /api/v1/inscripciones/{id}/invitacion "/api/v1/inscripciones/$INSCRIPCION_ID/invitacion" "$USUARIO"
+pedir 404:INVITACION_NO_ENCONTRADA DELETE /api/v1/inscripciones/{id}/invitacion "/api/v1/inscripciones/$INSCRIPCION_ID/invitacion" "$USUARIO"
+# el invitado se cargó por SQL y no tiene sesión: acepta por la base
+sql <<SQL >/dev/null
+UPDATE nomina SET aceptada_en = now() WHERE inscripcion_id = $INSCRIPCION_ID;
+SQL
 pedir 200 PUT /api/v1/inscripciones/{id}/confirmar "/api/v1/inscripciones/$INSCRIPCION_ID/confirmar" "$USUARIO" '{"reglamentoAceptado":true}'
 pedir 200 GET /api/v1/inscripciones/{id}/resumen-pago "/api/v1/inscripciones/$INSCRIPCION_ID/resumen-pago" "$USUARIO"
 pedir 200 POST /api/v1/inscripciones/{id}/pago "/api/v1/inscripciones/$INSCRIPCION_ID/pago" "$USUARIO"

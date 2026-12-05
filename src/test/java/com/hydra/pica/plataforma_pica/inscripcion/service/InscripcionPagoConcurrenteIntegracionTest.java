@@ -55,6 +55,7 @@ class InscripcionPagoConcurrenteIntegracionTest {
     @Autowired private InscripcionService inscripcionService;
     @Autowired private PagoInscripcionService pagoInscripcionService;
     @Autowired private ReemplazoInscripcionService reemplazoInscripcionService;
+    @Autowired private InvitacionInscripcionService invitaciones;
     @Autowired private InscripcionTorneoService inscripcionTorneoService;
     @Autowired private UsuarioRepository usuarioRepository;
     @Autowired private PersonaRepository personaRepository;
@@ -76,6 +77,8 @@ class InscripcionPagoConcurrenteIntegracionTest {
         }
         for (Long usuario : usuarios) {
             jdbc.update("DELETE FROM billetera WHERE usuario_id = ?", usuario);
+            // las invitaciones y sus respuestas dejan avisos
+            jdbc.update("DELETE FROM notificacion WHERE usuario_id = ?", usuario);
             // en un solo statement: un equipo vivo no puede quedar sin su capitán como integrante
             jdbc.update("""
                     WITH propios AS (SELECT id FROM equipo WHERE capitan_id = ?),
@@ -348,6 +351,7 @@ class InscripcionPagoConcurrenteIntegracionTest {
                 "SELECT count(*) FROM inscripcion WHERE torneo_id = ? AND estado = 'PENDIENTE_PAGO'", Integer.class, torneo)).isEqualTo(1);
     }
 
+    // los dos capitanes le proponen el reemplazo al mismo jugador; él acepta los dos a la vez y entra en uno solo
     @RepeatedTest(5)
     void dosCapitanesQueReemplazanAlMismoJugadorSoloDejanUnaNomina() throws Exception {
         Long organizador = usuario("org_reemplazo_conc");
@@ -367,12 +371,14 @@ class InscripcionPagoConcurrenteIntegracionTest {
         Long entra = usuario("entra_reemplazo_conc");
         long inscripcionA = inscripcionConfirmadaDeEquipo(capitanA, saleA, "A");
         long inscripcionB = inscripcionConfirmadaDeEquipo(capitanB, saleB, "B");
+        reemplazoInscripcionService.reemplazar(capitanA, inscripcionA, new ReemplazoRequest(saleA, entra));
+        reemplazoInscripcionService.reemplazar(capitanB, inscripcionB, new ReemplazoRequest(saleB, entra));
 
         CyclicBarrier salida = new CyclicBarrier(2);
         ExecutorService hilos = Executors.newFixedThreadPool(2);
         try {
-            Future<InscripcionDetalle> reemplazoA = hilos.submit(reemplazo(salida, capitanA, inscripcionA, saleA, entra));
-            Future<InscripcionDetalle> reemplazoB = hilos.submit(reemplazo(salida, capitanB, inscripcionB, saleB, entra));
+            Future<InscripcionDetalle> reemplazoA = hilos.submit(aceptacion(salida, entra, inscripcionA));
+            Future<InscripcionDetalle> reemplazoB = hilos.submit(aceptacion(salida, entra, inscripcionB));
 
             List<InscripcionDetalle> exitos = new ArrayList<>();
             List<CodigoError> rechazos = new ArrayList<>();
@@ -603,11 +609,10 @@ class InscripcionPagoConcurrenteIntegracionTest {
         };
     }
 
-    private Callable<InscripcionDetalle> reemplazo(CyclicBarrier salida, Long capitan, long inscripcion,
-            Long sale, Long entra) {
+    private Callable<InscripcionDetalle> aceptacion(CyclicBarrier salida, Long invitado, long inscripcion) {
         return () -> {
             salida.await();
-            return reemplazoInscripcionService.reemplazar(capitan, inscripcion, new ReemplazoRequest(sale, entra));
+            return invitaciones.aceptar(invitado, inscripcion);
         };
     }
 
@@ -621,7 +626,7 @@ class InscripcionPagoConcurrenteIntegracionTest {
         long inscripcion = jdbc.queryForObject(
                 "INSERT INTO inscripcion (torneo_id, equipo_id, estado, reglamento_aceptado_en) VALUES (?, ?, 'CONFIRMADA', now()) RETURNING id",
                 Long.class, torneo, equipo);
-        jdbc.update("INSERT INTO nomina (inscripcion_id, usuario_id, equipo_id) VALUES (?, ?, ?), (?, ?, ?)",
+        jdbc.update("INSERT INTO nomina (inscripcion_id, usuario_id, equipo_id, aceptada_en) VALUES (?, ?, ?, now()), (?, ?, ?, now())",
                 inscripcion, capitan, equipo, inscripcion, jugador, equipo);
         return inscripcion;
     }
@@ -639,7 +644,7 @@ class InscripcionPagoConcurrenteIntegracionTest {
                 """, Long.class, capitan, "Equipo " + capitan, capitan, jugador);
         long inscripcion = jdbc.queryForObject(
                 "INSERT INTO inscripcion (torneo_id, equipo_id, estado) VALUES (?, ?, 'BORRADOR') RETURNING id", Long.class, torneo, equipo);
-        jdbc.update("INSERT INTO nomina (inscripcion_id, usuario_id, equipo_id) VALUES (?, ?, ?), (?, ?, ?)",
+        jdbc.update("INSERT INTO nomina (inscripcion_id, usuario_id, equipo_id, aceptada_en) VALUES (?, ?, ?, now()), (?, ?, ?, now())",
                 inscripcion, capitan, equipo, inscripcion, jugador, equipo);
         return inscripcion;
     }

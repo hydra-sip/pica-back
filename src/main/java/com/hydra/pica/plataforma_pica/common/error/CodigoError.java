@@ -31,6 +31,7 @@ public enum CodigoError {
 
     // Retiros de fondos (400)
     RETIRO_FUERA_DE_TOPES,
+    RETIRO_SUPERA_CARGAS_CRIPTO,
     // Retiro a la wallet (400): la transacción no cobra el retiro (HU-610)
     TRANSACCION_SIN_RETIRO,
 
@@ -42,6 +43,8 @@ public enum CodigoError {
     RIFA_NO_ENCONTRADA,
     TORNEO_NO_ENCONTRADO,
     INSCRIPCION_NO_ENCONTRADA,
+    // aceptar o rechazar sin tener una invitación pendiente en esa inscripción (404)
+    INVITACION_NO_ENCONTRADA,
     EQUIPO_NO_ENCONTRADO,
     GASTO_NO_ENCONTRADO,
     REGLAMENTO_NO_ENCONTRADO,
@@ -78,6 +81,7 @@ public enum CodigoError {
     ROL_DUPLICADO,
     PERSONA_INACTIVA,
     PERSONA_CON_USUARIO,
+    PERSONA_NO_COINCIDE,
     DOCUMENTO_NO_EDITABLE,
     ROL_INACTIVO,
     USUARIO_NO_ACTIVO,
@@ -109,6 +113,8 @@ public enum CodigoError {
     CUPO_COMPLETO,
     JUGADOR_YA_INSCRIPTO,
     NOMINA_INVALIDA,
+    // al confirmar, alguien de la nómina no aceptó la invitación del capitán (409)
+    NOMINA_PENDIENTE,
     REEMPLAZO_INVALIDO,
     USUARIO_NO_ES_ARBITRO,
     ARBITRO_DUPLICADO,
@@ -144,6 +150,7 @@ public enum CodigoError {
     LISTA_SELLADA,
     COMPROMISO_NO_PUBLICADO,
     RESERVA_VENCIDA,
+    RESERVA_SUPERA_EL_MAXIMO,
     RIFA_PROPIA,
     CLAVE_IDEMPOTENCIA_USADA,
     TRANSACCION_PENDIENTE,

@@ -161,6 +161,45 @@ class RetiroCriptoIntegracionTest {
     }
 
     @Test
+    void elSaldoSimuladoNoSaleALaWallet() throws Exception {
+        Usuario usuario = conSaldo("0");
+        // POST /billetera/cargas acredita sin cobrar nada
+        mockMvc.perform(post("/api/v1/billetera/cargas").header("Authorization", bearer(usuario))
+                        .contentType(APPLICATION_JSON).content("{\"monto\": 1000000}"))
+                .andExpect(status().isCreated());
+
+        solicitar(usuario, "500000", WALLET)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.codigo").value("RETIRO_SUPERA_CARGAS_CRIPTO"))
+                .andExpect(jsonPath("$.maximo").value(0));
+
+        verBilletera(usuario).andExpect(jsonPath("$.saldoDisponible").value(1000000));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM retiro_cripto WHERE usuario_id = ?", Long.class,
+                usuario.getId())).isZero();
+    }
+
+    @Test
+    void aLaWalletSaleHastaLoCargadoConCriptoYUnPermisoDevueltoLoLibera() throws Exception {
+        Usuario usuario = conSaldo("3000");
+        BalanceCero.cargar(jdbc, usuario.getId(), "10000");
+
+        solicitar(usuario, "3001", WALLET)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.codigo").value("RETIRO_SUPERA_CARGAS_CRIPTO"))
+                .andExpect(jsonPath("$.maximo").value(3000));
+        String referencia = referencia(solicitar(usuario, "3000", WALLET));
+        solicitar(usuario, "1000", WALLET)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.maximo").value(0));
+
+        vencer(referencia);
+        when(cadena.retiroCobrado(CONTRATO, referencia)).thenReturn(false);
+        devolucion.resolverVencidos();
+
+        solicitar(usuario, "3000", WALLET).andExpect(status().isCreated());
+    }
+
+    @Test
     void unPermisoQueNoVencioNoSeRevisa() throws Exception {
         Usuario usuario = conSaldo("4000");
         String referencia = referencia(solicitar(usuario, "4000", WALLET));
@@ -253,10 +292,11 @@ class RetiroCriptoIntegracionTest {
     }
 
     // un participante nuevo con ese saldo disponible, cargado como una carga confirmada
+    // cargado con cripto: es lo que se puede retirar a la wallet
     private Usuario conSaldo(String monto) {
         Usuario usuario = escenario.usuario("retiro" + UUID.randomUUID().toString().substring(0, 8), "PARTICIPANTE");
         if (!"0".equals(monto)) {
-            BalanceCero.cargar(jdbc, usuario.getId(), monto);
+            BalanceCero.cargarConCripto(jdbc, usuario.getId(), monto);
         }
         return usuario;
     }

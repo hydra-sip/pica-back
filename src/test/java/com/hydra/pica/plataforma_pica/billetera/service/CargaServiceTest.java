@@ -92,6 +92,20 @@ class CargaServiceTest {
         verify(billeteraRepository, never()).save(any());
     }
 
+    // PICA-544: la misma clave con otro monto no es un reintento
+    @Test
+    void laMismaReferenciaConOtroMontoEsUnConflictoYNoAcredita() {
+        Billetera billetera = billetera(USUARIO_ID, "6000.00", EstadoBilletera.ACTIVA);
+        Movimiento anterior = movimiento(billetera, TipoMovimiento.CARGA, EstadoMovimiento.CONFIRMADO);
+        when(movimientoRepository.findByReferenciaExterna("ref-sec")).thenReturn(Optional.of(anterior));
+
+        assertThatThrownBy(() -> cargaService.acreditar(USUARIO_ID, new BigDecimal("7000.00"), "ref-sec", null))
+                .isInstanceOfSatisfying(ApiException.class,
+                        e -> assertThat(e.getCodigo()).isEqualTo(CodigoError.CLAVE_IDEMPOTENCIA_USADA));
+        assertThat(billetera.getSaldoDisponible()).isEqualByComparingTo("6000.00");
+        verify(billeteraRepository, never()).save(any());
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"0", "0.00", "-500.00"})
     void unMontoQueNoEsPositivoEsInvalido(String monto) {
@@ -233,6 +247,7 @@ class CargaServiceTest {
         movimiento.setBilletera(billetera);
         movimiento.setTipo(tipo);
         movimiento.setEstado(estado);
+        movimiento.setMonto(new BigDecimal("5000.00"));
         return movimiento;
     }
 

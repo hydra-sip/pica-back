@@ -17,6 +17,7 @@ import com.hydra.pica.plataforma_pica.billetera.domain.EstadoRetiroCripto;
 import com.hydra.pica.plataforma_pica.billetera.domain.Movimiento;
 import com.hydra.pica.plataforma_pica.billetera.domain.RetiroCripto;
 import com.hydra.pica.plataforma_pica.billetera.repository.BilleteraRepository;
+import com.hydra.pica.plataforma_pica.billetera.repository.CargaCriptoRepository;
 import com.hydra.pica.plataforma_pica.billetera.repository.RetiroCriptoRepository;
 import com.hydra.pica.plataforma_pica.billetera.service.LectorDeCadena.RetiroCobrado;
 import com.hydra.pica.plataforma_pica.billetera.service.LectorDeCadena.Transaccion;
@@ -44,7 +45,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  * <ol>
  *   <li>{@link #solicitar}: valida los topes y el saldo como el retiro a una cuenta ({@link RetiroService}), descuenta
  *   el saldo con un movimiento RETIRO PENDIENTE y firma el permiso para PasarelaRetiros con
- *   {@link FirmanteDeRetiros}.</li>
+ *   {@link FirmanteDeRetiros}. A la wallet sale solo lo que el usuario cargó con cripto: el resto del saldo puede ser
+ *   simulado (la carga de {@code POST /billetera/cargas} no cobra nada) y, sin ese tope, se cobraba en ETH.</li>
  *   <li>El usuario cobra el permiso desde su wallet.</li>
  *   <li>{@link #confirmar}: lee el {@code RetiroCobrado} en la cadena y, con las confirmaciones, pasa el retiro a
  *   COBRADO y su movimiento a CONFIRMADO, con el hash como referencia externa (así se ve en BaseScan).</li>
@@ -60,6 +62,7 @@ public class RetiroCriptoService {
     private static final SecureRandom AZAR = new SecureRandom();
 
     private final RetiroCriptoRepository retiroCriptoRepository;
+    private final CargaCriptoRepository cargaCriptoRepository;
     private final BilleteraRepository billeteraRepository;
     private final UsuarioRepository usuarioRepository;
     private final RetiroService retiroService;
@@ -83,6 +86,8 @@ public class RetiroCriptoService {
         detalle.put("medio", "WALLET");
         Movimiento movimiento = retiroService.descontar(usuarioId, montoEscalado, "retiro-cripto-" + referencia,
                 "Retiro a la wallet " + abreviada(wallet), detalle);
+        // después de descontar, que bloquea la billetera: dos pedidos a la vez del mismo usuario se ven entre sí
+        exigirCargasCripto(usuarioId, montoEscalado);
 
         RetiroCripto retiro = new RetiroCripto();
         retiro.setReferencia(referencia);
@@ -95,6 +100,20 @@ public class RetiroCriptoService {
         retiro.setFirma(firmante.firmar(referencia, wallet, retiro.getMontoWei(), retiro.getVenceEn().getEpochSecond()));
         retiro.setMovimiento(movimiento);
         return retiroCriptoRepository.save(retiro);
+    }
+
+    private void exigirCargasCripto(Long usuarioId, BigDecimal monto) {
+        BigDecimal maximo = cargaCriptoRepository.totalAcreditadoDe(usuarioId)
+                .subtract(retiroCriptoRepository.totalNoDevueltoDe(usuarioId))
+                .max(BigDecimal.ZERO);
+        if (monto.compareTo(maximo) > 0) {
+            String cuanto = maximo.signum() == 0
+                    ? "no te queda nada cargado con cripto para retirar"
+                    : "podés retirar hasta $" + String.format(Locale.forLanguageTag("es-AR"), "%,.2f", maximo);
+            throw new ConflictoException(CodigoError.RETIRO_SUPERA_CARGAS_CRIPTO,
+                    "A la wallet solo se retira lo que cargaste con cripto: " + cuanto)
+                    .con("maximo", maximo);
+        }
     }
 
     @Transactional(readOnly = true)

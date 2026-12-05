@@ -30,7 +30,9 @@ import com.hydra.pica.plataforma_pica.user.domain.Usuario;
 import com.hydra.pica.plataforma_pica.user.dto.UsuarioPublico;
 import com.hydra.pica.plataforma_pica.user.repository.PersonaRepository;
 import com.hydra.pica.plataforma_pica.user.repository.UsuarioRepository;
+import org.assertj.core.api.InstanceOfAssertFactories;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
+import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -58,12 +60,14 @@ class InscripcionEquipoServiceIntegracionTest {
     @Autowired private InscripcionService inscripcionService;
     @Autowired private PagoInscripcionService pagoInscripcionService;
     @Autowired private ReemplazoInscripcionService reemplazoInscripcionService;
+    @Autowired private InvitacionInscripcionService invitaciones;
     @MockitoSpyBean private InscripcionRepository inscripcionRepository;
     // sin uso acá: la misma configuración que InscripcionServiceIntegracionTest, así comparten el contexto de Spring
     @MockitoSpyBean private CobroService cobroService;
     @Autowired private UsuarioRepository usuarioRepository;
     @Autowired private PersonaRepository personaRepository;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private EntityManager entityManager;
 
     private Long organizador;
     private Long capitan;
@@ -188,8 +192,11 @@ class InscripcionEquipoServiceIntegracionTest {
 
         InscripcionDetalle borrador = inscripcionService.crear(capitan, torneo, existente(equipo, exIntegrante));
 
-        assertThat(integranteActivo(exIntegrante, equipo)).isTrue();
+        // invitado: vuelve a ser integrante recién cuando acepta
+        assertThat(integranteActivo(exIntegrante, equipo)).isFalse();
         assertThat(borrador.nomina()).extracting(UsuarioPublico::id).contains(exIntegrante);
+        invitaciones.aceptar(exIntegrante, borrador.id());
+        assertThat(integranteActivo(exIntegrante, equipo)).isTrue();
     }
 
     @Test
@@ -200,7 +207,12 @@ class InscripcionEquipoServiceIntegracionTest {
         enNomina(id, capitan, equipo);
         enNomina(id, sale, equipo);
 
-        InscripcionDetalle reemplazada = reemplazoInscripcionService.reemplazar(capitan, id, new ReemplazoRequest(sale, entra));
+        InscripcionDetalle propuesta = reemplazoInscripcionService.reemplazar(capitan, id, new ReemplazoRequest(sale, entra));
+        // hasta que el que entra acepta, la nómina no cambia
+        assertThat(propuesta.nomina()).extracting(UsuarioPublico::id).containsExactlyInAnyOrder(capitan, sale);
+        assertThat(integranteActivo(entra, equipo)).isTrue();
+
+        InscripcionDetalle reemplazada = invitaciones.aceptar(entra, id);
 
         assertThat(reemplazada.estado()).isEqualTo(EstadoInscripcion.CONFIRMADA);
         assertThat(reemplazada.nomina()).extracting(UsuarioPublico::id)
@@ -221,7 +233,9 @@ class InscripcionEquipoServiceIntegracionTest {
         enNomina(id, primero, equipo);
 
         reemplazoInscripcionService.reemplazar(capitan, id, new ReemplazoRequest(primero, segundo));
+        invitaciones.aceptar(segundo, id);
         reemplazoInscripcionService.reemplazar(capitan, id, new ReemplazoRequest(segundo, tercero));
+        invitaciones.aceptar(tercero, id);
 
         List<ReemplazoDetalle> historial = reemplazoInscripcionService.reemplazos(capitan, id);
 
@@ -275,6 +289,7 @@ class InscripcionEquipoServiceIntegracionTest {
         enNomina(id, jugador, equipo);
         enNomina(id, sale, equipo);
         reemplazoInscripcionService.reemplazar(capitan, id, new ReemplazoRequest(sale, entra));
+        invitaciones.aceptar(entra, id);
 
         assertThat(reemplazoInscripcionService.reemplazos(organizador, id)).extracting(r -> r.entra().id()).containsExactly(entra);
         assertThat(reemplazoInscripcionService.reemplazos(jugador, id)).extracting(r -> r.entra().id()).containsExactly(entra);
@@ -304,8 +319,10 @@ class InscripcionEquipoServiceIntegracionTest {
 
         InscripcionDetalle borrador = inscripcionService.crear(capitan, torneo, nuevo("Los Zorros", jugador));
 
-        assertThat(integranteActivo(jugador, borrador.equipo().id())).isTrue();
         assertThat(borrador.nomina()).extracting(UsuarioPublico::id).containsExactlyInAnyOrder(capitan, jugador);
+        assertThat(integranteActivo(jugador, borrador.equipo().id())).isFalse();
+        invitaciones.aceptar(jugador, borrador.id());
+        assertThat(integranteActivo(jugador, borrador.equipo().id())).isTrue();
     }
 
     // --- organizador y árbitros en la nómina (PICA-280) ---------------------
@@ -458,6 +475,7 @@ class InscripcionEquipoServiceIntegracionTest {
         long dosATres = torneoPorEquipos(2, 3);
         Long jugador = integranteNuevo("conf1_eq");
         long id = inscripcionService.crear(capitan, dosATres, existente(equipo, jugador)).id();
+        invitaciones.aceptar(jugador, id);
         Instant antes = Instant.now();
 
         InscripcionDetalle confirmada = inscripcionService.confirmar(capitan, id, true);
@@ -484,6 +502,7 @@ class InscripcionEquipoServiceIntegracionTest {
         long dosATres = torneoPorEquipos(2, 3);
         Long compartido = usuario("compartido6_eq").getId();
         long id = inscripcionService.crear(capitan, dosATres, existente(equipo, compartido)).id();
+        invitaciones.aceptar(compartido, id);
         // otro capitán confirmó antes a un equipo con el mismo jugador
         Long otroCapitan = usuario("cap5_eq").getId();
         Long otroEquipo = equipo("Los Gavilanes", otroCapitan);
@@ -503,6 +522,7 @@ class InscripcionEquipoServiceIntegracionTest {
         long dosATres = torneoPorEquipos(2, 3);
         Long jugador = integranteNuevo("pago1_eq");
         long id = inscripcionService.crear(capitan, dosATres, existente(equipo, jugador)).id();
+        invitaciones.aceptar(jugador, id);
         inscripcionService.confirmar(capitan, id, true);
         assertThat(pagoInscripcionService.resumenPago(capitan, id).cupoDisponible()).isEqualTo(8);
 
@@ -520,11 +540,44 @@ class InscripcionEquipoServiceIntegracionTest {
                 .isEqualTo(1);
     }
 
+    // PICA-541: entre confirmar y pagar dan de baja a un jugador (la baja deja el estado ACTIVO) o el organizador baja
+    // la nómina máxima; el pago vuelve a mirar la nómina y no cobra
+    @Test
+    void unJugadorDadoDeBajaDespuesDeConfirmarNoDejaPagar() {
+        long dosATres = torneoPorEquipos(2, 3);
+        Long jugador = integranteNuevo("pago_baja_eq");
+        long id = inscripcionService.crear(capitan, dosATres, existente(equipo, jugador)).id();
+        invitaciones.aceptar(jugador, id);
+        inscripcionService.confirmar(capitan, id, true);
+        jdbc.update("UPDATE usuario SET eliminado_en = now() WHERE id = ?", jugador);
+        entityManager.clear();
+
+        assertError(() -> pagoInscripcionService.pagar(capitan, id), HttpStatus.CONFLICT, CodigoError.USUARIO_NO_ACTIVO);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM movimiento WHERE inscripcion_id = ?", Integer.class, id)).isZero();
+    }
+
+    @Test
+    void siBajaronLaNominaMaximaDespuesDeConfirmarNoSePaga() {
+        long dosATres = torneoPorEquipos(2, 3);
+        Long uno = integranteNuevo("pago_max1_eq");
+        Long dos = integranteNuevo("pago_max2_eq");
+        long id = inscripcionService.crear(capitan, dosATres, existente(equipo, uno, dos)).id();
+        invitaciones.aceptar(uno, id);
+        invitaciones.aceptar(dos, id);
+        inscripcionService.confirmar(capitan, id, true);
+        jdbc.update("UPDATE torneo SET nomina_maxima = 2 WHERE id = ?", dosATres);
+        entityManager.clear();
+
+        assertError(() -> pagoInscripcionService.pagar(capitan, id), HttpStatus.CONFLICT, CodigoError.NOMINA_INVALIDA);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM movimiento WHERE inscripcion_id = ?", Integer.class, id)).isZero();
+    }
+
     @Test
     void soloElCapitanPagaLaInscripcionDeEquipo() {
         long dosATres = torneoPorEquipos(2, 3);
         Long jugador = integranteNuevo("pago3_eq");
         long id = inscripcionService.crear(capitan, dosATres, existente(equipo, jugador)).id();
+        invitaciones.aceptar(jugador, id);
         inscripcionService.confirmar(capitan, id, true);
 
         assertError(() -> pagoInscripcionService.pagar(jugador, id), HttpStatus.NOT_FOUND, CodigoError.INSCRIPCION_NO_ENCONTRADA);
@@ -537,6 +590,7 @@ class InscripcionEquipoServiceIntegracionTest {
         long dosATres = torneoPorEquipos(2, 3);
         Long jugador = integranteNuevo("libre_eq");
         long id = inscripcionService.crear(capitan, dosATres, existente(equipo, jugador)).id();
+        invitaciones.aceptar(jugador, id);
         inscripcionService.confirmar(capitan, id, true);
         Long otroCapitan = usuario("cap6_eq").getId();
         Long otroEquipo = equipo("Los Gavilanes", otroCapitan);
@@ -553,6 +607,7 @@ class InscripcionEquipoServiceIntegracionTest {
         long dosATres = torneoPorEquipos(2, 3);
         Long jugador = integranteNuevo("antes_eq");
         long id = inscripcionService.crear(capitan, dosATres, existente(equipo, jugador)).id();
+        invitaciones.aceptar(jugador, id);
         inscripcionService.confirmar(capitan, id, true);
 
         integranteNuevo("despues_eq");
@@ -596,15 +651,140 @@ class InscripcionEquipoServiceIntegracionTest {
         Long primero = integranteNuevo("reab3a_eq");
         Long segundo = integranteNuevo("reab3b_eq");
         long id = inscripcionService.crear(capitan, dosATres, existente(equipo, primero)).id();
+        invitaciones.aceptar(primero, id);
         inscripcionService.confirmar(capitan, id, true);
 
         inscripcionService.reabrir(capitan, id);
         inscripcionService.editar(capitan, id, existente(equipo, segundo));
+        invitaciones.aceptar(segundo, id);
         InscripcionDetalle confirmada = inscripcionService.confirmar(capitan, id, true);
 
         assertThat(confirmada.estado()).isEqualTo(EstadoInscripcion.PENDIENTE_PAGO);
         assertThat(confirmada.reglamentoAceptadoEn()).isNotNull();
         assertThat(confirmada.nomina()).extracting(UsuarioPublico::id).containsExactlyInAnyOrder(capitan, segundo);
+    }
+
+    // --- invitación a la nómina --------------------------------------------
+
+    @Test
+    void elJugadorQueSumaElCapitanQuedaInvitadoYElBorradorNoSeConfirmaHastaQueAcepte() {
+        long dosATres = torneoPorEquipos(2, 3);
+        Long jugador = usuario("inv1_eq").getId();
+        long id = inscripcionService.crear(capitan, dosATres, existente(equipo, jugador)).id();
+
+        assertThat(inscripcionService.detalle(capitan, id).pendientes()).containsExactly(jugador);
+        assertThat(inscripcionService.detalle(capitan, id).invitacion()).isNull();
+        assertThat(inscripcionService.detalle(jugador, id).invitacion())
+                .isEqualTo(new InscripcionDetalle.Invitacion(InscripcionDetalle.TipoInvitacion.NOMINA, null));
+        ApiException error = catchThrowableOfType(ApiException.class, () -> inscripcionService.confirmar(capitan, id, true));
+        assertThat(error.getCodigo()).isEqualTo(CodigoError.NOMINA_PENDIENTE);
+        assertThat(error.getPropiedades().get("pendientes")).asInstanceOf(InstanceOfAssertFactories.LIST)
+                .extracting(p -> ((UsuarioPublico) p).id()).containsExactly(jugador);
+        assertThat(integranteActivo(jugador, equipo)).isFalse();
+
+        InscripcionDetalle aceptada = invitaciones.aceptar(jugador, id);
+
+        assertThat(aceptada.pendientes()).isEmpty();
+        assertThat(aceptada.invitacion()).isNull();
+        assertThat(integranteActivo(jugador, equipo)).isTrue();
+        assertThat(inscripcionService.confirmar(capitan, id, true).estado()).isEqualTo(EstadoInscripcion.PENDIENTE_PAGO);
+    }
+
+    @Test
+    void unInvitadoQueRechazaSaleDeLaNominaYDelEquipoYElRepartoVuelveAlCapitan() {
+        Long jugador = usuario("inv2_eq").getId();
+        InscripcionDetalle borrador = inscripcionService.crear(capitan, torneo, nuevo("Los Teros", jugador));
+        long id = borrador.id();
+
+        invitaciones.rechazar(jugador, id);
+
+        InscripcionDetalle vista = inscripcionService.detalle(capitan, id);
+        assertThat(vista.nomina()).extracting(UsuarioPublico::id).containsExactly(capitan);
+        assertThat(vista.reparto()).extracting(r -> r.pct()).containsExactly(new BigDecimal("100.00"));
+        assertThat(integranteActivo(jugador, borrador.equipo().id())).isFalse();
+        assertError(() -> inscripcionService.detalle(jugador, id), HttpStatus.NOT_FOUND, CodigoError.INSCRIPCION_NO_ENCONTRADA);
+        assertError(() -> invitaciones.aceptar(jugador, id), HttpStatus.NOT_FOUND, CodigoError.INVITACION_NO_ENCONTRADA);
+    }
+
+    @Test
+    void quienNoTieneUnaInvitacionPendienteNoAceptaNiRechaza() {
+        Long jugador = usuario("inv3_eq").getId();
+        Long ajeno = usuario("inv3_ajeno_eq").getId();
+        long id = inscripcionService.crear(capitan, torneo, existente(equipo, jugador)).id();
+        invitaciones.aceptar(jugador, id);
+
+        for (Long quien : List.of(capitan, organizador, ajeno, jugador)) {
+            assertError(() -> invitaciones.aceptar(quien, id), HttpStatus.NOT_FOUND, CodigoError.INVITACION_NO_ENCONTRADA);
+            assertError(() -> invitaciones.rechazar(quien, id), HttpStatus.NOT_FOUND, CodigoError.INVITACION_NO_ENCONTRADA);
+        }
+        assertError(() -> invitaciones.aceptar(jugador, 999_999L), HttpStatus.NOT_FOUND, CodigoError.INVITACION_NO_ENCONTRADA);
+    }
+
+    @Test
+    void alEditarElBorradorLosQueYaAceptaronSiguenAceptadosYLosNuevosQuedanInvitados() {
+        Long a = usuario("inv4a_eq").getId();
+        Long b = usuario("inv4b_eq").getId();
+        long id = inscripcionService.crear(capitan, torneo, existente(equipo, a)).id();
+        invitaciones.aceptar(a, id);
+
+        InscripcionDetalle editada = inscripcionService.editar(capitan, id, existente(equipo, a, b));
+
+        assertThat(editada.nomina()).extracting(UsuarioPublico::id).containsExactlyInAnyOrder(capitan, a, b);
+        assertThat(editada.pendientes()).containsExactly(b);
+    }
+
+    @Test
+    void unaInvitacionSinResponderNoImpideAnotarseEnOtroEquipoDelTorneo() {
+        Long jugador = usuario("inv5_eq").getId();
+        inscripcionService.crear(capitan, torneo, existente(equipo, jugador));
+        Long otroCapitan = usuario("inv5_cap_eq").getId();
+        Long otroEquipo = equipo("Los Chimangos", otroCapitan);
+
+        long otra = inscripcionService.crear(otroCapitan, torneo, existente(otroEquipo, jugador)).id();
+        invitaciones.aceptar(jugador, otra);
+
+        assertThat(inscripcionService.detalle(jugador, otra).pendientes()).isEmpty();
+    }
+
+    @Test
+    void unReemplazoRechazadoPorElQueEntraDejaLaNominaComoEstaba() {
+        Long sale = integranteNuevo("inv6_sale_eq");
+        Long entra = usuario("inv6_entra_eq").getId();
+        long id = inscripcionDeEquipo(torneo, equipo, "CONFIRMADA");
+        enNomina(id, capitan, equipo);
+        enNomina(id, sale, equipo);
+        reemplazoInscripcionService.reemplazar(capitan, id, new ReemplazoRequest(sale, entra));
+
+        InscripcionDetalle comoLaVeElQueEntra = inscripcionService.detalle(entra, id);
+        assertThat(comoLaVeElQueEntra.invitacion().tipo()).isEqualTo(InscripcionDetalle.TipoInvitacion.REEMPLAZO);
+        assertThat(comoLaVeElQueEntra.invitacion().sale().id()).isEqualTo(sale);
+        assertThat(reemplazoInscripcionService.reemplazos(capitan, id)).extracting(ReemplazoDetalle::pendiente)
+                .containsExactly(true);
+        assertThat(integranteActivo(entra, equipo)).isFalse();
+
+        invitaciones.rechazar(entra, id);
+
+        assertThat(jdbc.queryForList("SELECT usuario_id FROM nomina WHERE inscripcion_id = ?", Long.class, id))
+                .containsExactlyInAnyOrder(capitan, sale);
+        assertThat(reemplazoInscripcionService.reemplazos(capitan, id)).isEmpty();
+        assertError(() -> inscripcionService.detalle(entra, id), HttpStatus.NOT_FOUND, CodigoError.INSCRIPCION_NO_ENCONTRADA);
+    }
+
+    @Test
+    void unReemplazoNuevoParaElMismoQueSaleDescartaAlPendiente() {
+        Long sale = integranteNuevo("inv7_sale_eq");
+        Long primero = usuario("inv7_a_eq").getId();
+        Long segundo = usuario("inv7_b_eq").getId();
+        long id = inscripcionDeEquipo(torneo, equipo, "CONFIRMADA");
+        enNomina(id, capitan, equipo);
+        enNomina(id, sale, equipo);
+
+        reemplazoInscripcionService.reemplazar(capitan, id, new ReemplazoRequest(sale, primero));
+        reemplazoInscripcionService.reemplazar(capitan, id, new ReemplazoRequest(sale, segundo));
+
+        assertThat(reemplazoInscripcionService.reemplazos(capitan, id)).extracting(r -> r.entra().id())
+                .containsExactly(segundo);
+        assertError(() -> invitaciones.aceptar(primero, id), HttpStatus.NOT_FOUND, CodigoError.INVITACION_NO_ENCONTRADA);
     }
 
     // --- reparto del premio (CR-05) -----------------------------------------
@@ -651,7 +831,7 @@ class InscripcionEquipoServiceIntegracionTest {
     }
 
     private void enNominaConPct(long inscripcionId, Long usuarioId, String pct) {
-        jdbc.update("INSERT INTO nomina (inscripcion_id, usuario_id, equipo_id, pct_premio) VALUES (?, ?, ?, ?)",
+        jdbc.update("INSERT INTO nomina (inscripcion_id, usuario_id, equipo_id, pct_premio, aceptada_en) VALUES (?, ?, ?, ?, now())",
                 inscripcionId, usuarioId, equipo, new BigDecimal(pct));
     }
 
@@ -736,7 +916,7 @@ class InscripcionEquipoServiceIntegracionTest {
     }
 
     private void enNomina(long inscripcionId, Long usuarioId, long equipoId) {
-        jdbc.update("INSERT INTO nomina (inscripcion_id, usuario_id, equipo_id) VALUES (?, ?, ?)", inscripcionId, usuarioId, equipoId);
+        jdbc.update("INSERT INTO nomina (inscripcion_id, usuario_id, equipo_id, aceptada_en) VALUES (?, ?, ?, now())", inscripcionId, usuarioId, equipoId);
     }
 
     private Usuario usuario(String nombre) {

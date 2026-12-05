@@ -15,6 +15,7 @@ import com.hydra.pica.plataforma_pica.EscenarioTorneo;
 import com.hydra.pica.plataforma_pica.TestcontainersConfiguration;
 import com.hydra.pica.plataforma_pica.inscripcion.dto.InscripcionEquipoRequest;
 import com.hydra.pica.plataforma_pica.inscripcion.service.InscripcionService;
+import com.hydra.pica.plataforma_pica.inscripcion.service.InvitacionInscripcionService;
 import com.hydra.pica.plataforma_pica.partido.dto.ResultadoRequest;
 import com.hydra.pica.plataforma_pica.partido.service.BracketService;
 import com.hydra.pica.plataforma_pica.partido.service.ResultadoService;
@@ -62,6 +63,7 @@ class PerfilJugadorIntegracionTest {
     @Autowired private TorneoService torneoService;
     @Autowired private ArbitrosTorneoService arbitrosService;
     @Autowired private InscripcionService inscripcionService;
+    @Autowired private InvitacionInscripcionService invitaciones;
     @Autowired private BracketService bracketService;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private InsigniaService insigniaService;
@@ -209,6 +211,7 @@ class PerfilJugadorIntegracionTest {
     private void inscribirEquipo(Long torneoId, Long capitan, String nombre, Long companiero) {
         Long id = inscripcionService.crear(capitan, torneoId,
                 new InscripcionEquipoRequest(null, nombre, List.of(capitan, companiero))).id();
+        invitaciones.aceptar(companiero, id);
         inscripcionService.confirmar(capitan, id, true);
     }
 
