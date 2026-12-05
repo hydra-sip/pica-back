@@ -12,11 +12,13 @@ import com.hydra.pica.plataforma_pica.inscripcion.domain.EstadoInscripcion;
 import com.hydra.pica.plataforma_pica.inscripcion.domain.Inscripcion;
 import com.hydra.pica.plataforma_pica.inscripcion.dto.InscripcionDetalle;
 import com.hydra.pica.plataforma_pica.inscripcion.dto.ResumenPago;
+import com.hydra.pica.plataforma_pica.inscripcion.event.InscripcionPagada;
 import com.hydra.pica.plataforma_pica.inscripcion.repository.InscripcionRepository;
 import com.hydra.pica.plataforma_pica.torneo.domain.GastosAdministrativos;
 import com.hydra.pica.plataforma_pica.torneo.domain.Torneo;
 import com.hydra.pica.plataforma_pica.user.repository.UsuarioRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -30,6 +32,7 @@ public class PagoInscripcionService {
     private final CobroService cobroService;
     private final InscripcionComun comun;
     private final InscripcionService inscripcionService;
+    private final ApplicationEventPublisher eventos;
 
     /** Lo que va a pagar el participante o el capitán; solo se ve mientras la inscripción está pendiente de pago. */
     @Transactional(readOnly = true)
@@ -96,6 +99,7 @@ public class PagoInscripcionService {
         inscripcion.setEstado(EstadoInscripcion.CONFIRMADA);
         Inscripcion pagada = inscripcionRepository.saveAndFlush(inscripcion);
         comun.cerrarSiSeCompletoElCupo(torneo);
+        eventos.publishEvent(new InscripcionPagada(torneoId, id));
         return comun.detalleDe(pagada, usuarioId);
     }
 }

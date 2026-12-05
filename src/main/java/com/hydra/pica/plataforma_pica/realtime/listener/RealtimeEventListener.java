@@ -3,6 +3,7 @@ package com.hydra.pica.plataforma_pica.realtime.listener;
 import java.math.BigDecimal;
 
 import com.hydra.pica.plataforma_pica.partido.dto.BracketTorneo;
+import com.hydra.pica.plataforma_pica.inscripcion.event.InscripcionPagada;
 import com.hydra.pica.plataforma_pica.partido.event.PartidoSinPresentes;
 import com.hydra.pica.plataforma_pica.partido.event.ResultadoConfirmado;
 import com.hydra.pica.plataforma_pica.partido.event.ResultadoObjetado;
@@ -201,6 +202,21 @@ public class RealtimeEventListener {
         );
 
         realtimeNotifier.publicarTorneo(evento.torneoId(), mensaje);
+    }
+
+    /** El pozo del torneo se calcula con lo cobrado (PICA-543): cada inscripción pagada lo hace crecer. */
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void onInscripcionPagada(InscripcionPagada evento) {
+        EstadoTorneo estado = obtenerEstadoTorneo(evento.torneoId());
+        realtimeNotifier.publicarTorneo(evento.torneoId(), new EventoTorneoMessage(
+                "POZO_ACTUALIZADO",
+                evento.torneoId(),
+                estado,
+                null,
+                null,
+                estado == EstadoTorneo.FINALIZADO,
+                obtenerBracket(evento.torneoId()),
+                pozoTorneoService.calcularPozo(evento.torneoId())));
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)

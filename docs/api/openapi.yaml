@@ -6398,7 +6398,7 @@ components:
         total: {type: number, description: Lo que se cobró}
         compradoEn: {type: string, format: date-time}
         pozoRifa: {type: number, description: 'Lo que va a los premios de lo vendido hasta ahora: sin el aporte al torneo (HU-405)'}
-        pozoTorneo: {type: [number, 'null'], description: 'El pozo del torneo de ahora; sin torneo, null'}
+        pozoTorneo: {type: [number, 'null'], description: 'El pozo del torneo de ahora: lo cobrado de las inscripciones confirmadas menos los gastos (nunca menos de 0), más lo que aportan sus rifas por lo vendido; sin torneo, null'}
     EstadoCustodia:
       type: string
       enum: [RETENIDA, LIBERADA, REINTEGRADA]

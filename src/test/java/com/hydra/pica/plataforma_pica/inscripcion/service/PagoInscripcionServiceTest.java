@@ -43,6 +43,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 
 /**
@@ -57,6 +58,7 @@ class PagoInscripcionServiceTest {
     @Mock private CobroService cobroService;
     @Mock private InscripcionComun comun;
     @Mock private InscripcionService inscripcionService;
+    @Mock private ApplicationEventPublisher eventos;
 
     @InjectMocks private PagoInscripcionService service;
 
