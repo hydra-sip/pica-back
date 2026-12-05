@@ -5292,7 +5292,8 @@ components:
         `fechaFin` si es anterior al inicio y en `cierreInscripcionEn` si no cierra al menos
         `OpcionesTorneo.margenCierreInicioMin` minutos antes del inicio · `REQUERIDO` en
         `sede` si es presencial o trae canchas · `VALOR_INVALIDO` en `canchas` si es online · `RANGO_INVALIDO` en
-        `cupoMaximo` fuera de 2 a `OpcionesTorneo.cupoMaximo`, en `cupoMinimo` menor que 2 o mayor que el cupo, y
+        `cupoMaximo` fuera de 2 a `OpcionesTorneo.cupoMaximo` o menor que los puestos con premio ya cargados (PICA-548),
+        en `cupoMinimo` menor que 2 o mayor que el cupo, y
         en `nominaMaxima` menor que `tamanioEquipo` · `VALOR_INVALIDO` en `tamanioEquipo` o `nominaMaxima` si no
         es por equipos, o si no son positivos. Con grupos (CR-02): `VALOR_INVALIDO` en `reglasGrupos` si el formato es
         eliminación directa · `RANGO_INVALIDO` en `reglasGrupos.tamanioGrupo`, `reglasGrupos.clasificanPorGrupo`,
