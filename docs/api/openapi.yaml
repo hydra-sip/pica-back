@@ -3944,12 +3944,16 @@ paths:
         404 `INSCRIPCION_NO_ENCONTRADA` si no existe o si es de otro usuario; `TORNEO_NO_ENCONTRADO` si el
         torneo fue dado de baja.
         409 `INSCRIPCION_NO_EDITABLE` si no está en PENDIENTE_PAGO (ni CONFIRMADA); `INSCRIPCION_NO_ABIERTA` si el
-        torneo ya no tiene la inscripción abierta; `USUARIO_NO_ACTIVO`; `ORGANIZADOR_BLOQUEADO` (HU-703: no se cobra
+        torneo ya no tiene la inscripción abierta; `USUARIO_NO_ACTIVO`, también si un jugador de la nómina fue dado
+        de baja después de confirmar; `NOMINA_INVALIDA` si la nómina ya no cumple el torneo (por ejemplo, bajaron la
+        nómina máxima) y `JUGADOR_YA_INSCRIPTO`: en un equipo la nómina se vuelve a revisar como al confirmar, y no se
+        cobra nada; `ORGANIZADOR_BLOQUEADO` (HU-703: no se cobra
         nada y la inscripción sigue en PENDIENTE_PAGO); `CUPO_COMPLETO`; `SALDO_INSUFICIENTE` (con
         `faltante`) si el disponible no alcanza para el valor más los gastos: no se cobra nada y la inscripción sigue
         en PENDIENTE_PAGO, sin ocupar lugar; `COBRO_RECHAZADO` si el pago no se aprobó (por ejemplo, con la billetera
         bloqueada) y no se cobró nada.
-        403 `USUARIO_BLOQUEADO` si tiene un bloqueo vigente.
+        403 `USUARIO_BLOQUEADO` si tiene un bloqueo vigente (él o un jugador de la nómina);
+        `INSCRIPCION_NO_PERMITIDA_EN_TORNEO` si un jugador de la nómina pasó a ser árbitro.
       parameters: [{$ref: '#/components/parameters/id'}]
       responses:
         '200': {description: Inscripción confirmada, content: {application/json: {schema: {$ref: '#/components/schemas/InscripcionDetalle'}}}}

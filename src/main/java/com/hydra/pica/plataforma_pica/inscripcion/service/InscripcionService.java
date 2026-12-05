@@ -487,7 +487,11 @@ public class InscripcionService {
 
     // El tamaño de la nómina se valida acá y no en el borrador, que puede estar incompleto. El capitán cuenta
     // dentro de la nómina, y cada jugador tiene que seguir activo, sin bloqueo y sin otra inscripción activa.
-    private void validarNomina(Inscripcion inscripcion, Torneo torneo) {
+    /**
+     * La nómina cumple el torneo: tamaño, capitán, todos aceptaron, ninguno bloqueado ni dado de baja y ninguno en otra
+     * inscripción. Al confirmar y otra vez al pagar, porque en el medio pueden cambiar el torneo o los jugadores.
+     */
+    void validarNomina(Inscripcion inscripcion, Torneo torneo) {
         List<Usuario> jugadores = nominaRepository.jugadoresDe(inscripcion.getId());
         if (jugadores.size() < torneo.getTamanioEquipo() || jugadores.size() > torneo.getNominaMaxima()) {
             throw new ConflictoException(CodigoError.NOMINA_INVALIDA, "La nómina tiene " + jugadores.size()

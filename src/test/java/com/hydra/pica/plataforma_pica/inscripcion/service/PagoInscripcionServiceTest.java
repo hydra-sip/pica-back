@@ -56,6 +56,7 @@ class PagoInscripcionServiceTest {
     @Mock private UsuarioRepository usuarioRepository;
     @Mock private CobroService cobroService;
     @Mock private InscripcionComun comun;
+    @Mock private InscripcionService inscripcionService;
 
     @InjectMocks private PagoInscripcionService service;
 
