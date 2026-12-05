@@ -447,7 +447,7 @@ class UsuarioEdicionServiceTest {
     void sinSusPermisosNoSeLoToca() {
         Usuario superUsuario = usuario(ID, "sara", "sara@example.com", persona(PERSONA_ID));
         when(usuarioRepository.findById(ID)).thenReturn(Optional.of(superUsuario));
-        when(permisoService.permisosDe(ID)).thenReturn(Set.of("USUARIO_EDITAR", "ROL_EDITAR", "ROL_CREAR"));
+        when(permisoService.permisosAsignadosDe(ID)).thenReturn(Set.of("USUARIO_EDITAR", "ROL_EDITAR", "ROL_CREAR"));
         when(currentUserProvider.getPermisos()).thenReturn(Set.of("USUARIO_EDITAR", "ROL_ASIGNAR"));
 
         assertThatThrownBy(() -> servicio.resetearPassword(ID, "Temporal1"))
@@ -469,7 +469,7 @@ class UsuarioEdicionServiceTest {
     void conSusPermisosSeResetea() {
         Usuario organizador = usuario(ID, "paula", "paula@example.com", persona(PERSONA_ID));
         when(usuarioRepository.findById(ID)).thenReturn(Optional.of(organizador));
-        when(permisoService.permisosDe(ID)).thenReturn(Set.of("TORNEO_GESTIONAR", "RIFA_GESTIONAR"));
+        when(permisoService.permisosAsignadosDe(ID)).thenReturn(Set.of("TORNEO_GESTIONAR", "RIFA_GESTIONAR"));
         when(currentUserProvider.getPermisos()).thenReturn(Set.of("USUARIO_EDITAR", "TORNEO_GESTIONAR", "RIFA_GESTIONAR"));
         when(passwordEncoder.encode("Temporal1")).thenReturn("$2a$12$nuevo");
 

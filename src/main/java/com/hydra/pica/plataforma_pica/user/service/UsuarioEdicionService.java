@@ -265,7 +265,7 @@ public class UsuarioEdicionService {
      * escalada que {@link UsuarioRolService#validarQuePuedeAsignar} corta para los roles.
      */
     private void exigirSusPermisos(Usuario usuario, String accion) {
-        Set<String> suyos = permisoService.permisosDe(usuario.getId());
+        Set<String> suyos = permisoService.permisosAsignadosDe(usuario.getId());
         if (suyos.isEmpty()) {
             return;
         }
