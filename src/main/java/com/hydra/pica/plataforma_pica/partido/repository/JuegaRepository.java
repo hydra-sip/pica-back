@@ -1,5 +1,6 @@
 package com.hydra.pica.plataforma_pica.partido.repository;
 
+import java.util.Collection;
 import java.util.List;
 
 import com.hydra.pica.plataforma_pica.partido.domain.FasePartido;
@@ -16,6 +17,11 @@ public interface JuegaRepository extends JpaRepository<Juega, JuegaId> {
     @Query("select j from Juega j join fetch j.inscripcion i left join fetch i.equipo "
             + "left join fetch i.usuario u left join fetch u.persona where j.partido.torneo.id = :torneoId")
     List<Juega> delTorneo(@Param("torneoId") Long torneoId);
+
+    /** Los lados de varios partidos en una consulta, con el nombre del equipo o del jugador (PICA-552). */
+    @Query("select j from Juega j join fetch j.inscripcion i left join fetch i.equipo "
+            + "left join fetch i.usuario u left join fetch u.persona where j.partido.id in :partidoIds")
+    List<Juega> deLosPartidos(@Param("partidoIds") Collection<Long> partidoIds);
 
     /** Los dos lados del partido (o uno, o ninguno), con el capitán del equipo para saber quién carga. */
     @Query("select j from Juega j join fetch j.inscripcion i left join fetch i.equipo e left join fetch e.capitan "
