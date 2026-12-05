@@ -162,10 +162,14 @@ public class LiquidacionService {
         custodiaService.liberarTorneo(torneoId); // deja la sesión vacía: de acá en adelante, por id
         acreditador.acreditar(Evento.torneo(torneoId), juntarLosDelOrganizador(acreditaciones));
 
-        // las rifas ya liquidadas: su aporte al pozo esperaba a que terminara el torneo
-        rifaRepository.findByTorneoIdAndEliminadoEnIsNull(torneoId).stream()
-                .filter(rifa -> rifa.getEstado() == EstadoRifa.LIQUIDADA)
-                .forEach(rifa -> pagarAporteDeLaRifa(rifa.getId()));
+        // las rifas ya liquidadas: su aporte al pozo esperaba a que terminara el torneo. Cada una bloqueada: si se
+        // está liquidando, se la espera y se la ve LIQUIDADA; si se liquida después, ve la custodia del torneo LIBERADA
+        // y paga ella. Sin el bloqueo, las dos se veían a medias y el aporte no lo pagaba nadie (PICA-547)
+        for (Rifa rifa : rifaRepository.findByTorneoIdAndEliminadoEnIsNull(torneoId)) {
+            rifaRepository.buscarBloqueado(rifa.getId())
+                    .filter(bloqueada -> bloqueada.getEstado() == EstadoRifa.LIQUIDADA)
+                    .ifPresent(bloqueada -> pagarAporteDeLaRifa(bloqueada.getId()));
+        }
         eventos.publishEvent(new TorneoLiquidado(torneoId, custodiaId));
         return new LiquidacionTorneo(torneoId, custodiaId, retenido.total(), acreditaciones);
     }
