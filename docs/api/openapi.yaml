@@ -2282,8 +2282,8 @@ paths:
         `fechaInicio` o si entre `cierreInscripcion` y `fechaInicio` no está el margen MARGEN_CIERRE_INICIO_MIN. Con
         `app.torneos.sin-validar-fechas` (PICA-448) las fechas pueden ser pasadas y el cierre no tiene que ser
         posterior al plazo; el orden y el margen se exigen igual. 409 `TORNEO_NO_REPROGRAMABLE` en otro estado (trae
-        `estado`), `BRACKET_CON_RESULTADOS` si ya hay resultados cargados y `REPROGRAMACION_EN_CURSO` si ya hay una
-        con el plazo abierto.
+        `estado`), `BRACKET_CON_RESULTADOS` si algún partido ya tuvo actividad (resultado, check-in, ausencia...) y
+        `REPROGRAMACION_EN_CURSO` si ya hay una con el plazo abierto.
       requestBody:
         required: true
         content:
@@ -2521,8 +2521,9 @@ paths:
       x-permiso: TORNEO_GESTIONAR
       x-owner: Tomás
       description: >-
-        Otro sorteo con otra semilla, con las mismas reglas que el alta, mientras no haya ningún resultado cargado
-        (409 `BRACKET_CON_RESULTADOS`). La auditoría guarda también la semilla anterior. Sin bracket todavía, lo
+        Otro sorteo con otra semilla, con las mismas reglas que el alta, mientras ningún partido haya tenido
+        actividad: resultado, check-in, ausencia, evidencia, objeción o sanción (409 `BRACKET_CON_RESULTADOS`). Los
+        pronósticos no frenan: se borran con los cruces viejos. La auditoría guarda también la semilla anterior. Sin bracket todavía, lo
         genera. 409 `TORNEO_NO_EDITABLE` si el torneo terminó o se canceló. Con fase de grupos, 409
         `GRUPOS_YA_SORTEADOS`: salen de drand y con la misma lista saldría lo mismo.
       responses:
@@ -4379,7 +4380,7 @@ components:
         GASTO_YA_PAGADO (el gasto común ya tiene comprobante) · INSCRIPCION_NO_CERRADA (el bracket se genera con la inscripción cerrada) ·
         PARTICIPANTES_INSUFICIENTES (menos inscripciones confirmadas que `inscriptosMinimos`: al cerrar la inscripción,
         al generar el bracket o al sortear los grupos) · BRACKET_YA_GENERADO (se puede regenerar) ·
-        SIN_ARBITROS (cada partido necesita un árbitro que haya aceptado la designación) · BRACKET_CON_RESULTADOS (ya hay resultados: no se
+        SIN_ARBITROS (cada partido necesita un árbitro que haya aceptado la designación) · BRACKET_CON_RESULTADOS (algún partido ya tuvo actividad: no se
         regenera) · SEMILLA_NO_DISPONIBLE (la ronda de drand del sorteo de grupos todavía no salió; con `disponibleEn`) ·
         GRUPOS_YA_SORTEADOS (los grupos no se vuelven a sortear) · PARTIDO_NO_EN_JUEGO (el resultado se carga con el torneo en curso, los dos rivales y el partido
         sin resultado) · PARTIDO_CERRADO (ya no se le suma evidencia) · RESULTADO_NO_PENDIENTE (no hay un resultado
