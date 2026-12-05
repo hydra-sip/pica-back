@@ -4958,6 +4958,10 @@ components:
         nota: {type: string, minLength: 1, maxLength: 1000, examples: ['Se verificó la operación con el usuario; sin indicios adicionales.']}
     ReglaFraude:
       type: string
+      description: >-
+        Las acumulativas cuentan desde la última alerta revisada de esa regla para el usuario (PICA-549):
+        CANCELACIONES_REITERADAS y OBJECIONES_ABUSIVAS vuelven a alertar solo si después de la revisión se llega otra vez
+        al umbral; CUENTAS_COMPARTIDAS, solo si alguien cargó la cuenta después de la revisión.
       enum: [COMPRA_MASIVA_RIFA, CARRUSEL_CARGA_RETIRO, CANCELACIONES_REITERADAS, OBJECIONES_ABUSIVAS, CUENTAS_COMPARTIDAS]
     EstadoAlertaFraude:
       type: string
