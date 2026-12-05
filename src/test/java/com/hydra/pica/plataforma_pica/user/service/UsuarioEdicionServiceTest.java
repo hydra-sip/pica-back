@@ -124,6 +124,8 @@ class UsuarioEdicionServiceTest {
         assertThat(detalle.emailVerificado()).isFalse();
         assertThat(detalle.estado()).isEqualTo(EstadoUsuario.PENDIENTE_VERIFICACION);
         verify(eventos).publishEvent(new EmailDeUsuarioCambiado(ID, "nuevo@example.com"));
+        // PICA-546: con el mail sin verificar, los access tokens que ya tenía dejan de valer
+        verify(eventos).publishEvent(new SesionesDeUsuarioInvalidadas(ID));
         verifyNoMoreInteractions(eventos);
     }
 
@@ -140,6 +142,7 @@ class UsuarioEdicionServiceTest {
         assertThat(usuario.getEstado()).isEqualTo(EstadoUsuario.BLOQUEADO);
         assertThat(usuario.isEmailVerificado()).isFalse();
         verify(eventos).publishEvent(new EmailDeUsuarioCambiado(ID, "nuevo@example.com"));
+        verify(eventos).publishEvent(new SesionesDeUsuarioInvalidadas(ID));
         verifyNoMoreInteractions(eventos);
     }
 

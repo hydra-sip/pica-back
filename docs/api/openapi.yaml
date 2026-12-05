@@ -723,8 +723,9 @@ paths:
       x-owner: Tomás
       x-permiso: ROL_EDITAR
       description: >-
-        Lista completa, reemplaza (vacía = sin permisos; los repetidos cuentan una vez). Los usuarios
-        lo ven en su próximo token (los permisos se calculan al emitir el JWT).
+        Lista completa, reemplaza (vacía = sin permisos; los repetidos cuentan una vez). Los access tokens
+        ya emitidos de sus usuarios dejan de valer (401): al renovarlos con el refresh salen con los permisos nuevos.
+        Lo mismo al inactivar, dar de baja o reactivar el rol.
         403 `ROL_PROTEGIDO` (SUPER_USUARIO; a PARTICIPANTE sí se le cambian). 404 si el rol está dado
         de baja, y `PERMISO_NO_ENCONTRADO` con los códigos que no existen en `invalidos` (no se guarda nada).
         409 `ROL_INACTIVO`.
