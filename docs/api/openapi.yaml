@@ -1446,6 +1446,7 @@ paths:
         organizador, `ORGANIZADOR_BLOQUEADO` si el organizador está bloqueado (HU-703) y `NUMERO_NO_DISPONIBLE`
         (con `numeros`)
         si alguno está vendido o reservado por otro; dos pedidos a la vez por el mismo número reservan uno solo.
+        Reservada, se publica `NUMEROS_RESERVADOS` en `/topic/rifas/{id}`, sin decir quién (PICA-553).
       requestBody:
         required: true
         content: {application/json: {schema: {$ref: '#/components/schemas/VentaRifaRequest'}}}
@@ -1459,7 +1460,9 @@ paths:
       summary: Cancelar la reserva
       x-jira: PICA-222
       x-owner: Laura
-      description: Libera los números que el usuario tiene reservados en la rifa; sin reserva no hace nada.
+      description: >-
+        Libera los números que el usuario tiene reservados en la rifa y publica `RESERVA_CANCELADA` en
+        `/topic/rifas/{id}` (PICA-553); sin reserva no hace nada.
       responses:
         '204': {description: Liberados}
         '404': {$ref: '#/components/responses/Error'}
@@ -3030,8 +3033,8 @@ paths:
         cambios (aunque la ventana haya cerrado); 409 `CHECKIN_SIN_VENTANA` si el torneo no la configuró o el partido
         no tiene fecha; 409 `CHECKIN_FUERA_DE_VENTANA` antes o después de la ventana, con la tolerancia, y con
         `abreEn` y `cierraEn` en el problem detail. El primer check-in pasa el partido a CHECK_IN y el segundo a
-        EN_JUEGO. No es requisito para cargar el resultado. Queda en la auditoría (MODIFICACION, entidad PARTIDO) y en
-        el historial del partido como CHECKIN.
+        EN_JUEGO: recién ahí se carga el resultado (PICA-551). Queda en la auditoría (MODIFICACION, entidad PARTIDO) y
+        en el historial del partido como CHECKIN, y se publica `CHECKIN_HECHO` en `/topic/torneos/{id}`.
 
 
         HU-309 (PICA-252), la ausencia: una tarea revisa cada `app.partidos.revision-plazos` (30 segundos por
@@ -3159,8 +3162,9 @@ paths:
       description: >-
         HU-301. Lo carga el capitán de uno de los dos lados: el jugador inscripto o el capitán del equipo (si no, 403
         `NO_ES_CAPITAN`). El partido tiene que estar en juego: torneo EN_CURSO, los dos rivales definidos y estado
-        PROGRAMADO, CHECK_IN o EN_JUEGO (el check-in de HU-308 no es requisito); si no, 409
-        `PARTIDO_NO_EN_JUEGO`. El empate depende de la disciplina (`definicionEmpate` del partido, PICA-495): en
+        PROGRAMADO, CHECK_IN o EN_JUEGO; si no, 409 `PARTIDO_NO_EN_JUEGO`. Si el partido tiene ventana de check-in
+        (HU-308), el resultado se carga recién en EN_JUEGO, con los dos lados presentes; si no, 409 `CHECKIN_PENDIENTE`
+        (PICA-551). Sin ventana, el check-in no es requisito. El empate depende de la disciplina (`definicionEmpate` del partido, PICA-495): en
         tenis, pádel, vóley y básquet (SIN_EMPATE) no se puede empatar nunca (400 `VALIDACION`: `VALOR_INVALIDO` en
         `puntajeVisitante`) ni hay penales. En el resto, en la llave: con empate van los dos penales (PENALES, el
         fútbol) o el desempate (DESEMPATE, el resto), en `penalesLocal` / `penalesVisitante`, y tienen que definir
@@ -3168,8 +3172,9 @@ paths:
         (CR-02) se puede empatar y nunca hay penales (`VALOR_INVALIDO` si vienen); un empate deja a los dos lados
         con `ganador: false`. Las mismas reglas valen para objetar y laudar. El partido queda RESULTADO_CARGADO, con `cargadoPor` y `objecionVenceEn` (ahora más
         `app.partidos.plazo-objecion`, 15 minutos por defecto): hasta entonces el rival lo acepta o lo objeta. Queda en
-        la auditoría (MODIFICACION, entidad PARTIDO). La evidencia es opcional y va aparte, en
-        `POST /partidos/{id}/evidencias`. 404 `PARTIDO_NO_ENCONTRADO`.
+        la auditoría (MODIFICACION, entidad PARTIDO) y se publica `RESULTADO_CARGADO` en `/topic/torneos/{id}`, para
+        que el rival lo vea sin recargar. La evidencia es opcional y va aparte, en `POST /partidos/{id}/evidencias`.
+        404 `PARTIDO_NO_ENCONTRADO`.
       requestBody:
         required: true
         content:
@@ -3234,7 +3239,8 @@ paths:
         HU-302. Lo objeta el capitán del lado que no cargó el resultado (403 `NO_ES_CAPITAN` si no es capitán de
         ninguno, 409 `RESULTADO_PROPIO` si es el que lo cargó), con el partido en RESULTADO_CARGADO (si no, 409
         `RESULTADO_NO_PENDIENTE`) y antes de `objecionVenceEn` (si no, 409 `PLAZO_OBJECION_VENCIDO`). Trae el motivo y
-        el resultado que propone, con las reglas de la carga para los penales; la evidencia se sube antes por `POST
+        el resultado que propone, distinto del cargado, penales incluidos (si no, 409 `OBJECION_MISMO_RESULTADO`: si
+        coincide, se acepta), con las reglas de la carga para los penales; la evidencia se sube antes por `POST
         /partidos/{id}/evidencias` y tiene que haber al menos una de su lado. 400 `VALIDACION`: `REQUERIDO` en
         `motivo` si no viene o está en blanco, `LONGITUD` si pasa los 1000 caracteres, `REQUERIDO` en `evidencia` si
         su lado no subió ninguna, y los de los penales como en la carga. El partido queda OBJETADO hasta el laudo
@@ -4401,9 +4407,11 @@ components:
         SIN_ARBITROS (cada partido necesita un árbitro que haya aceptado la designación) · BRACKET_CON_RESULTADOS (algún partido ya tuvo actividad: no se
         regenera) · SEMILLA_NO_DISPONIBLE (la ronda de drand del sorteo de grupos todavía no salió; con `disponibleEn`) ·
         GRUPOS_YA_SORTEADOS (los grupos no se vuelven a sortear) · PARTIDO_NO_EN_JUEGO (el resultado se carga con el torneo en curso, los dos rivales y el partido
-        sin resultado) · PARTIDO_CERRADO (ya no se le suma evidencia) · RESULTADO_NO_PENDIENTE (no hay un resultado
+        sin resultado) · CHECKIN_PENDIENTE (el partido tiene check-in: el resultado se carga con los dos lados
+        presentes) · PARTIDO_CERRADO (ya no se le suma evidencia) · RESULTADO_NO_PENDIENTE (no hay un resultado
         cargado para aceptar u objetar) · RESULTADO_PROPIO (el resultado lo acepta u objeta el rival, no quien lo
-        cargó) · PLAZO_OBJECION_VENCIDO (venció el plazo para objetar el resultado) · PARTIDO_NO_OBJETADO
+        cargó) · PLAZO_OBJECION_VENCIDO (venció el plazo para objetar el resultado) ·
+        OBJECION_MISMO_RESULTADO (la objeción propone el mismo resultado que se cargó) · PARTIDO_NO_OBJETADO
         (solo se lauda un partido objetado) · PARTIDO_NO_PROGRAMABLE (la fecha se pone con el partido PROGRAMADO y el
         torneo con la inscripción cerrada o en curso) · CHECKIN_SIN_VENTANA (el torneo no configuró el check-in o el
         partido no tiene fecha) · CHECKIN_FUERA_DE_VENTANA (antes o después de la ventana; trae `abreEn` y
@@ -4471,8 +4479,8 @@ components:
              GASTO_NO_ES_HONORARIO, HONORARIO_NO_DEDUCIBLE, HONORARIO_YA_DEPOSITADO, HONORARIO_SIN_DEPOSITAR,
              GASTO_YA_PAGADO, INSCRIPCION_NO_CERRADA, PARTICIPANTES_INSUFICIENTES, BRACKET_YA_GENERADO,
              SIN_ARBITROS, BRACKET_CON_RESULTADOS, SEMILLA_NO_DISPONIBLE, GRUPOS_YA_SORTEADOS,
-             PARTIDO_NO_EN_JUEGO, PARTIDO_CERRADO,
-             RESULTADO_NO_PENDIENTE, RESULTADO_PROPIO, PLAZO_OBJECION_VENCIDO,
+             PARTIDO_NO_EN_JUEGO, CHECKIN_PENDIENTE, PARTIDO_CERRADO,
+             RESULTADO_NO_PENDIENTE, RESULTADO_PROPIO, PLAZO_OBJECION_VENCIDO, OBJECION_MISMO_RESULTADO,
              PARTIDO_NO_OBJETADO, PARTIDO_NO_PROGRAMABLE, JUGADOR_NO_PARTICIPA, CHECKIN_SIN_VENTANA, CHECKIN_FUERA_DE_VENTANA,
              NUMERO_NO_DISPONIBLE, VENTA_CERRADA, LISTA_SELLADA, COMPROMISO_NO_PUBLICADO, RESERVA_VENCIDA, RESERVA_SUPERA_EL_MAXIMO, RIFA_PROPIA, CLAVE_IDEMPOTENCIA_USADA,
              RIFA_CON_VENTAS, RIFA_CON_RESERVAS, RIFA_SIN_VENTAS,

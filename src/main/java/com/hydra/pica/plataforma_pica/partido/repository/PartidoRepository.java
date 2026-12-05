@@ -123,6 +123,11 @@ public interface PartidoRepository extends JpaRepository<Partido, Long> {
             + "and p.fase = com.hydra.pica.plataforma_pica.partido.domain.FasePartido.ELIMINACION")
     int rondasDelTorneo(@Param("torneoId") Long torneoId);
 
+    /** {@link #rondasDelTorneo} de varios torneos en una consulta: [torneoId, rondas]; sin llave, no vienen. */
+    @Query("select p.torneo.id, max(p.ronda) from Partido p where p.torneo.id in :torneoIds "
+            + "and p.fase = com.hydra.pica.plataforma_pica.partido.domain.FasePartido.ELIMINACION group by p.torneo.id")
+    List<Object[]> rondasDeLosTorneos(@Param("torneoIds") Collection<Long> torneoIds);
+
     /**
      * Los partidos sin cerrar del torneo en los que juega el usuario, como jugador inscripto o como integrante del
      * equipo inscripto, de la primera ronda a la última.
@@ -166,9 +171,9 @@ public interface PartidoRepository extends JpaRepository<Partido, Long> {
     @Query("delete from Partido p where p.torneo.id = :torneoId")
     void borrarDelTorneo(@Param("torneoId") Long torneoId);
 
-    /** Partidos de torneos visibles para pronósticos. */
+    /** Partidos de torneos visibles para pronósticos, con el grupo para nombrar la ronda (PICA-552). */
     @Query("""
-            select p from Partido p join fetch p.torneo t
+            select p from Partido p join fetch p.torneo t left join fetch p.grupo
             where t.eliminadoEn is null and t.estado != com.hydra.pica.plataforma_pica.torneo.domain.EstadoTorneo.BORRADOR
               and (:torneoId is null or t.id = :torneoId)
             order by t.id, p.ronda, p.posicion""")

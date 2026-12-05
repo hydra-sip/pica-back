@@ -15,7 +15,6 @@ import com.hydra.pica.plataforma_pica.control.domain.Auditoria;
 import com.hydra.pica.plataforma_pica.control.domain.EntidadAuditoria;
 import com.hydra.pica.plataforma_pica.control.repository.AuditoriaRepository;
 import com.hydra.pica.plataforma_pica.inscripcion.domain.MotivoCierre;
-import com.hydra.pica.plataforma_pica.rifa.domain.EstadoNumero;
 import com.hydra.pica.plataforma_pica.rifa.domain.EstadoRifa;
 import com.hydra.pica.plataforma_pica.rifa.domain.Numero;
 import com.hydra.pica.plataforma_pica.rifa.domain.Rifa;
@@ -112,7 +111,7 @@ public class CierreVentaService {
     private void sellar(Rifa rifa, MotivoCierre motivo, Long actorId, Instant ahora) {
         Long torneoId = rifa.getTorneo() != null ? rifa.getTorneo().getId() : null;
         int reservas = numeroRepository.borrarReservas(rifa.getId());
-        List<Numero> vendidos = numeroRepository.findByIdRifaIdAndEstado(rifa.getId(), EstadoNumero.VENDIDO);
+        List<Numero> vendidos = numeroRepository.vendidosConComprador(rifa.getId());
         // a mano, la venta termina ahora; si todavía no empezó, ventaHasta queda (ck_rifa_venta)
         if (motivo == MotivoCierre.MANUAL && rifa.getVentaDesde().isBefore(ahora)) {
             rifa.setVentaHasta(ahora);

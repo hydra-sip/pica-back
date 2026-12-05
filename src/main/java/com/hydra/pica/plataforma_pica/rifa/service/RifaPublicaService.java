@@ -97,11 +97,19 @@ public class RifaPublicaService {
     @Transactional(readOnly = true)
     public List<LineaListaSellada> listaSellada(Long id) {
         Rifa rifa = buscarPublica(id);
+        exigirListaSellada(rifa);
+        return listaSellada(rifa, numeroRepository.vendidosConComprador(rifa.getId()));
+    }
+
+    /** Sin la lista sellada todavía, 404. */
+    private static void exigirListaSellada(Rifa rifa) {
         if (rifa.getListaSelladaEn() == null) {
             throw new NoEncontradoException(CodigoError.RIFA_NO_ENCONTRADA,
-                    "La rifa " + id + " todavía no cerró la venta: no tiene lista sellada");
+                    "La rifa " + rifa.getId() + " todavía no cerró la venta: no tiene lista sellada");
         }
-        List<Numero> vendidos = numeroRepository.findByIdRifaIdAndEstado(rifa.getId(), EstadoNumero.VENDIDO);
+    }
+
+    private static List<LineaListaSellada> listaSellada(Rifa rifa, List<Numero> vendidos) {
         // desde la versión 2 (CR-06) cada línea lleva el comprador anónimo, como en el sello
         Map<Integer, String> compradores = rifa.getVersionSorteo() >= 2 ? SelloRifa.compradores(vendidos) : Map.of();
         return vendidos.stream()
@@ -126,14 +134,15 @@ public class RifaPublicaService {
             throw new ConflictoException(CodigoError.RIFA_NO_SORTEADA,
                     "La rifa " + id + " está " + rifa.getEstado() + ": todavía no se sorteó");
         }
+        exigirListaSellada(rifa);
         // el username de quien compró cada número, para mostrar a los ganadores
-        Map<Integer, String> compradores = numeroRepository.findByIdRifaIdAndEstado(rifa.getId(), EstadoNumero.VENDIDO)
-                .stream()
+        List<Numero> vendidos = numeroRepository.vendidosConComprador(rifa.getId());
+        Map<Integer, String> compradores = vendidos.stream()
                 .collect(Collectors.toMap(n -> n.getId().getNumero(), n -> n.getTicket().getComprador().getUsername()));
         List<GanadorRifa> premios = premioRifaRepository.buscarPorRifa(rifa.getId()).stream()
                 .map(p -> GanadorRifa.de(p, p.getNumeroGanador() == null ? null : compradores.get(p.getNumeroGanador())))
                 .toList();
-        return SorteoRifaDetalle.de(rifa, listaSellada(id), premios,
+        return SorteoRifaDetalle.de(rifa, listaSellada(rifa, vendidos), premios,
                 rifa.getSemillaRonda() == null ? null : drand.url(rifa.getSemillaRonda()));
     }
 

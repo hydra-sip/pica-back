@@ -17,7 +17,9 @@ import com.hydra.pica.plataforma_pica.common.error.ApiException;
 import com.hydra.pica.plataforma_pica.common.error.CodigoError;
 import com.hydra.pica.plataforma_pica.common.error.ErrorCampo;
 import com.hydra.pica.plataforma_pica.rifa.domain.EstadoNumero;
+import com.hydra.pica.plataforma_pica.rifa.domain.EstadoRifa;
 import com.hydra.pica.plataforma_pica.rifa.domain.Ticket;
+import com.hydra.pica.plataforma_pica.rifa.event.ReservaRifaCambiada;
 import com.hydra.pica.plataforma_pica.rifa.dto.NumeroOcupado;
 import com.hydra.pica.plataforma_pica.rifa.dto.PremioRifaRequest;
 import com.hydra.pica.plataforma_pica.rifa.dto.ReservaRifa;
@@ -41,6 +43,8 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.event.ApplicationEvents;
+import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -53,6 +57,7 @@ import org.springframework.transaction.annotation.Transactional;
 @ActiveProfiles("dev")
 @Import(TestcontainersConfiguration.class)
 @Transactional
+@RecordApplicationEvents
 class VentaRifaServiceIntegracionTest {
 
     private static final Instant MANIANA = Instant.now().plus(1, ChronoUnit.DAYS);
@@ -67,6 +72,7 @@ class VentaRifaServiceIntegracionTest {
     @Autowired private PersonaRepository personaRepository;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private EntityManager entityManager;
+    @Autowired private ApplicationEvents eventos;
 
     private Long organizador;
     private Long comprador;
@@ -182,6 +188,21 @@ class VentaRifaServiceIntegracionTest {
 
         ventaRifaService.cancelarReserva(comprador, rifa);
         assertThat(rifaPublicaService.numerosOcupados(rifa)).isEmpty();
+    }
+
+    @Test
+    void reservarYCancelarSeAvisanEnVivoYCancelarSinReservaNo() {
+        ventaRifaService.reservar(comprador, rifa, List.of(1, 2));
+        ventaRifaService.reservar(comprador, rifa, List.of(3));
+        ventaRifaService.cancelarReserva(comprador, rifa);
+        ventaRifaService.cancelarReserva(comprador, rifa);
+
+        assertThat(eventos.stream(ReservaRifaCambiada.class))
+                .extracting(ReservaRifaCambiada::rifaId, ReservaRifaCambiada::estado, ReservaRifaCambiada::numeros,
+                        ReservaRifaCambiada::cancelada)
+                .containsExactly(tuple(rifa, EstadoRifa.EN_VENTA, List.of(1, 2), false),
+                        tuple(rifa, EstadoRifa.EN_VENTA, List.of(3), false),
+                        tuple(rifa, EstadoRifa.EN_VENTA, List.of(), true));
     }
 
     @Test

@@ -88,18 +88,24 @@ public class PronosticoService {
         Instant ahora = Instant.now(clock);
         List<PartidoPronostico> resultado = new ArrayList<>();
 
-        Map<Long, Integer> rondasPorTorneo = partidosList.stream()
-                .map(p -> p.getTorneo().getId())
-                .distinct()
-                .collect(Collectors.toMap(id -> id, partidoRepository::rondasDelTorneo));
+        // los lados y las rondas de todos en una consulta cada uno: uno por partido tardaba 17 s (PICA-552)
+        Map<Long, Integer> rondasPorTorneo = partidoRepository.rondasDeLosTorneos(partidosList.stream()
+                        .map(p -> p.getTorneo().getId())
+                        .collect(Collectors.toSet())).stream()
+                .collect(Collectors.toMap(f -> (Long) f[0], f -> ((Number) f[1]).intValue()));
+        Map<Long, List<Juega>> ladosPorPartido = juegaRepository.deLosPartidos(partidosList.stream()
+                        .map(Partido::getId)
+                        .toList()).stream()
+                .collect(Collectors.groupingBy(j -> j.getId().getPartidoId()));
 
         for (Partido partido : partidosList) {
-            List<Juega> lados = juegaRepository.delPartido(partido.getId());
+            List<Juega> lados = ladosPorPartido.getOrDefault(partido.getId(), List.of());
             boolean abierto = estaAbierto(partido, lados, ahora);
             if (abiertoFiltro != null && abierto != abiertoFiltro) {
                 continue;
             }
-            int rondas = rondasPorTorneo.getOrDefault(partido.getTorneo().getId(), 1);
+            // sin llave (solo grupos) no viene: 0, como rondasDelTorneo
+            int rondas = rondasPorTorneo.getOrDefault(partido.getTorneo().getId(), 0);
             String nombreRonda = Partidos.nombreRonda(partido, rondas);
             LadoBracket local = Partidos.ladoBracket(lados, Lado.LOCAL);
             LadoBracket visitante = Partidos.ladoBracket(lados, Lado.VISITANTE);

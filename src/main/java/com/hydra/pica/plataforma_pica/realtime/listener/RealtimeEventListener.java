@@ -4,7 +4,9 @@ import java.math.BigDecimal;
 
 import com.hydra.pica.plataforma_pica.partido.dto.BracketTorneo;
 import com.hydra.pica.plataforma_pica.inscripcion.event.InscripcionPagada;
+import com.hydra.pica.plataforma_pica.partido.event.CheckinHecho;
 import com.hydra.pica.plataforma_pica.partido.event.PartidoSinPresentes;
+import com.hydra.pica.plataforma_pica.partido.event.ResultadoCargado;
 import com.hydra.pica.plataforma_pica.partido.event.ResultadoConfirmado;
 import com.hydra.pica.plataforma_pica.partido.event.ResultadoObjetado;
 import com.hydra.pica.plataforma_pica.partido.service.BracketService;
@@ -19,6 +21,7 @@ import com.hydra.pica.plataforma_pica.rifa.event.NumerosVendidos;
 import com.hydra.pica.plataforma_pica.rifa.event.FondosReclamoLiberados;
 import com.hydra.pica.plataforma_pica.rifa.event.ReclamoRifaRegistrado;
 import com.hydra.pica.plataforma_pica.rifa.event.ReclamoRifaResuelto;
+import com.hydra.pica.plataforma_pica.rifa.event.ReservaRifaCambiada;
 import com.hydra.pica.plataforma_pica.rifa.event.RifaCancelada;
 import com.hydra.pica.plataforma_pica.rifa.event.RifaSorteada;
 import com.hydra.pica.plataforma_pica.rifa.event.VentaRifaCerrada;
@@ -76,6 +79,25 @@ public class RealtimeEventListener {
         );
 
         realtimeNotifier.publicarTorneo(evento.torneoId(), mensaje);
+    }
+
+    /** Se cargó un resultado: el rival lo ve para aceptarlo u objetarlo sin recargar la página. */
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void onResultadoCargado(ResultadoCargado evento) {
+        publicarDelPartido("RESULTADO_CARGADO", evento.torneoId(), evento.partidoId());
+    }
+
+    /** Un lado hizo check-in: el rival lo ve y, con los dos presentes, puede cargar el resultado. */
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void onCheckinHecho(CheckinHecho evento) {
+        publicarDelPartido("CHECKIN_HECHO", evento.torneoId(), evento.partidoId());
+    }
+
+    private void publicarDelPartido(String tipo, Long torneoId, Long partidoId) {
+        log.info("{} en el partido {} del torneo {}", tipo, partidoId, torneoId);
+        realtimeNotifier.publicarTorneo(torneoId, new EventoTorneoMessage(tipo, torneoId,
+                obtenerEstadoTorneo(torneoId), partidoId, null, false, obtenerBracket(torneoId),
+                pozoTorneoService.calcularPozo(torneoId)));
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
@@ -329,6 +351,17 @@ public class RealtimeEventListener {
     public void onRifaCancelada(RifaCancelada evento) {
         log.info("Rifa {} cancelada: terminó la venta sin números vendidos", evento.rifaId());
         avisarEstado(evento.rifaId(), evento.torneoId(), EstadoRifa.CANCELADA);
+    }
+
+    /**
+     * Alguien reservó o liberó números (PICA-553): la grilla de los demás se vuelve a pedir. Sin quién fue, ni conteo ni
+     * pozo, que una reserva no cambia: no consulta la base.
+     */
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void onReservaRifaCambiada(ReservaRifaCambiada evento) {
+        realtimeNotifier.publicarRifa(evento.rifaId(), new EventoRifaMessage(
+                evento.cancelada() ? "RESERVA_CANCELADA" : "NUMEROS_RESERVADOS", evento.rifaId(), evento.torneoId(),
+                evento.estado(), evento.numeros(), null, null, null));
     }
 
     private void avisarEstado(Long rifaId, Long torneoId, EstadoRifa estado) {

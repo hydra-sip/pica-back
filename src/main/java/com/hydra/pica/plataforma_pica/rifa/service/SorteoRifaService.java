@@ -13,7 +13,6 @@ import com.hydra.pica.plataforma_pica.control.domain.AccionAuditoria;
 import com.hydra.pica.plataforma_pica.control.domain.Auditoria;
 import com.hydra.pica.plataforma_pica.control.domain.EntidadAuditoria;
 import com.hydra.pica.plataforma_pica.control.repository.AuditoriaRepository;
-import com.hydra.pica.plataforma_pica.rifa.domain.EstadoNumero;
 import com.hydra.pica.plataforma_pica.rifa.domain.EstadoRifa;
 import com.hydra.pica.plataforma_pica.rifa.domain.Numero;
 import com.hydra.pica.plataforma_pica.rifa.domain.PremioRifa;
@@ -103,7 +102,7 @@ public class SorteoRifaService {
     /** @param actorId el organizador; null si la sortea la tarea programada */
     private void sortear(Rifa rifa, Long actorId) {
         String semilla = semillaRifaService.obtener(rifa.getId()).getSemilla();
-        List<Numero> vendidos = numeroRepository.findByIdRifaIdAndEstado(rifa.getId(), EstadoNumero.VENDIDO);
+        List<Numero> vendidos = numeroRepository.vendidosConComprador(rifa.getId());
         List<PremioRifa> premios = premioRifaRepository.buscarPorRifa(rifa.getId());
         // con la versión con la que se selló la lista: la 2 no deja ganar dos veces al mismo comprador (CR-06)
         List<Integer> numeros = SorteoRifa.ganadores(rifa.getVersionSorteo(), semilla,

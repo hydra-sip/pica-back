@@ -2,6 +2,7 @@ package com.hydra.pica.plataforma_pica.user.service;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 
 import com.hydra.pica.plataforma_pica.common.error.ApiException;
 import com.hydra.pica.plataforma_pica.common.error.CodigoError;
@@ -39,7 +40,7 @@ public class PerfilService {
 
     @Transactional(readOnly = true)
     public Me obtener(Long usuarioId) {
-        Usuario usuario = buscar(usuarioId);
+        Usuario usuario = buscar(usuarioId, usuarioRepository.findConPerfilById(usuarioId));
         return Me.desde(usuario, permisoService.permisosDe(usuarioId));
     }
 
@@ -121,7 +122,11 @@ public class PerfilService {
      * emitido el token: para /me eso es "no hay sesión", no un 404.
      */
     private Usuario buscar(Long usuarioId) {
-        Usuario usuario = usuarioRepository.findById(usuarioId)
+        return buscar(usuarioId, usuarioRepository.findById(usuarioId));
+    }
+
+    private Usuario buscar(Long usuarioId, Optional<Usuario> encontrado) {
+        Usuario usuario = encontrado
                 .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, CodigoError.NO_AUTENTICADO,
                         "El usuario de la sesión ya no existe"));
         // el token puede seguir vigente aunque el estado haya cambiado desde que se emitió: mismos

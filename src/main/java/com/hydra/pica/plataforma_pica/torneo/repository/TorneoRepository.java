@@ -8,6 +8,9 @@ import com.hydra.pica.plataforma_pica.torneo.domain.EstadoTorneo;
 import com.hydra.pica.plataforma_pica.torneo.domain.Torneo;
 
 import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
@@ -52,6 +55,11 @@ public interface TorneoRepository extends JpaRepository<Torneo, Long>, JpaSpecif
 
     @EntityGraph(attributePaths = {"organizador", "organizador.persona"})
     Optional<Torneo> findBySlugAndEliminadoEnIsNull(String slug);
+
+    /** Con el organizador y su persona: los listados los muestran, y de a uno era una consulta por torneo (PICA-554). */
+    @Override
+    @EntityGraph(attributePaths = {"organizador", "organizador.persona"})
+    Page<Torneo> findAll(Specification<Torneo> spec, Pageable pageable);
 
     /** Torneos publicados del organizador (excluye borradores y eliminados). */
     @Query("""
