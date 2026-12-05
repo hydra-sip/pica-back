@@ -455,8 +455,12 @@ public class InscripcionService {
         comun.validarOrganizadorNoBloqueado(torneo);
         if (inscripcion.esDeEquipo()) {
             validarNomina(inscripcion, torneo);
-        } else if (inscripcionRepository.existsByTorneoIdAndUsuarioIdAndEstadoIn(torneoId, usuarioId, ACTIVAS)) {
-            throw duplicadaPorActiva(torneoId, usuarioId);
+        } else {
+            // lo pudieron designar árbitro con el borrador ya creado: la designación solo mira las activas (PICA-539)
+            comun.validarQueNoOrganiza(torneo, usuarioId);
+            if (inscripcionRepository.existsByTorneoIdAndUsuarioIdAndEstadoIn(torneoId, usuarioId, ACTIVAS)) {
+                throw duplicadaPorActiva(torneoId, usuarioId);
+            }
         }
         comun.validarCupo(torneo);
         inscripcion.setEstado(gratis ? EstadoInscripcion.CONFIRMADA : EstadoInscripcion.PENDIENTE_PAGO);

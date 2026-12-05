@@ -693,6 +693,21 @@ class InscripcionServiceTest {
         assertThat(borrador.getReglamentoAceptadoEn()).isNull();
     }
 
+    // PICA-539: lo designaron árbitro después de crear el borrador; la designación solo mira las activas
+    @Test
+    void unArbitroDesignadoDespuesDelBorradorNoConfirma() {
+        Inscripcion borrador = cuandoSeConfirma(
+                individual(INSCRIPCION_ID, torneoIndividual, jugador, EstadoInscripcion.BORRADOR), JUGADOR_ID);
+        doThrow(new ProhibidoException(CodigoError.INSCRIPCION_NO_PERMITIDA_EN_TORNEO, "árbitro"))
+                .when(comun).validarQueNoOrganiza(torneoIndividual, JUGADOR_ID);
+
+        assertThatThrownBy(() -> service.confirmar(JUGADOR_ID, INSCRIPCION_ID, true))
+                .extracting("status", "codigo")
+                .containsExactly(HttpStatus.FORBIDDEN, CodigoError.INSCRIPCION_NO_PERMITIDA_EN_TORNEO);
+        assertThat(borrador.getEstado()).isEqualTo(EstadoInscripcion.BORRADOR);
+        verify(inscripcionRepository, never()).saveAndFlush(any());
+    }
+
     @Test
     void conOtraInscripcionActivaEnElTorneoNoSeConfirma() {
         Inscripcion borrador = cuandoSeConfirma(
