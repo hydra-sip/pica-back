@@ -37,7 +37,7 @@ public class Partidos {
     public static final Set<EstadoPartido> CERRADOS =
             EnumSet.of(EstadoPartido.CONFIRMADO, EstadoPartido.CORREGIDO, EstadoPartido.WALKOVER);
 
-    /** Se le puede cargar resultado y hacer check-in; el check-in (HU-308) no es requisito para cargarlo. */
+    /** Se le puede cargar resultado y hacer check-in; con ventana de check-in (HU-308), el resultado va en EN_JUEGO. */
     public static final Set<EstadoPartido> EN_JUEGO =
             EnumSet.of(EstadoPartido.PROGRAMADO, EstadoPartido.CHECK_IN, EstadoPartido.EN_JUEGO);
 

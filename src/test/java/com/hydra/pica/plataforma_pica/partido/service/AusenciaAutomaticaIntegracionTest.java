@@ -172,8 +172,9 @@ class AusenciaAutomaticaIntegracionTest {
                   AND detalle ->> 'resultado' = 'SIN_PRESENTES'""", String.valueOf(partido)))
                 .containsExactly(Map.of("sistema", true, "criterio", "REPROGRAMAR"));
 
-        // se juega en la fecha nueva y el rival objeta: el historial muestra que no se presentó nadie
-        programacionService.programar(organizador, partido, Instant.now().plus(1, ChronoUnit.DAYS));
+        // se juega en la fecha nueva, con los dos presentes, y el rival objeta: el historial muestra que no se
+        // presentó nadie la primera vez
+        abrirLaVentana(partido, "LOCAL", "VISITANTE");
         Long local = escenario.jugador(partido, "LOCAL");
         Long visitante = escenario.jugador(partido, "VISITANTE");
         resultadoService.cargar(local, partido, new ResultadoRequest(2, 0, null, null));
@@ -185,8 +186,11 @@ class AusenciaAutomaticaIntegracionTest {
         assertThat(objecionService.comparar(organizador, partido).historial())
                 .extracting(EventoPartido::evento, EventoPartido::usuario, EventoPartido::lado)
                 .containsExactly(tuple("PROGRAMADO", "org_ausencia Test", null), tuple("SIN_PRESENTES", null, null),
-                        tuple("PROGRAMADO", "org_ausencia Test", null), tuple("CARGADO", nombre(partido, "LOCAL"),
-                                Lado.LOCAL), tuple("OBJETADO", nombre(partido, "VISITANTE"), Lado.VISITANTE));
+                        tuple("PROGRAMADO", "org_ausencia Test", null),
+                        tuple("CHECKIN", nombre(partido, "LOCAL"), Lado.LOCAL),
+                        tuple("CHECKIN", nombre(partido, "VISITANTE"), Lado.VISITANTE),
+                        tuple("CARGADO", nombre(partido, "LOCAL"), Lado.LOCAL),
+                        tuple("OBJETADO", nombre(partido, "VISITANTE"), Lado.VISITANTE));
     }
 
     // --- sin presentes: descalificar a los dos y pase directo ------------------------------
@@ -252,6 +256,8 @@ class AusenciaAutomaticaIntegracionTest {
         abrirLaVentana(partido, "LOCAL", "VISITANTE"); // EN_JUEGO: estuvieron los dos
         Long conResultado = escenario.partido(torneo, 1, 2);
         programacionService.programar(organizador, conResultado, Instant.now().plus(5, ChronoUnit.MINUTES));
+        checkinService.hacer(escenario.jugador(conResultado, "LOCAL"), conResultado);
+        checkinService.hacer(escenario.jugador(conResultado, "VISITANTE"), conResultado);
         resultadoService.cargar(escenario.jugador(conResultado, "LOCAL"), conResultado,
                 new ResultadoRequest(1, 0, null, null));
         Long sinRival = escenario.partido(torneo, 2, 1);
