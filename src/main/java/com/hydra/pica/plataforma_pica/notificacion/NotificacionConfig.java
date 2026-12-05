@@ -29,4 +29,23 @@ class NotificacionConfig {
         executor.initialize();
         return executor;
     }
+
+    /**
+     * Los correos van aparte (PICA-542): un SMTP lento ya no deja esperando a la notificación web de los demás, que es
+     * la que tiene que llegar en segundos. Sincrónico en los tests, como el otro.
+     */
+    @Bean
+    Executor correoExecutor(@Value("${app.notificaciones.sincronico:false}") boolean sincronico) {
+        if (sincronico) {
+            return new SyncTaskExecutor();
+        }
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(2);
+        executor.setMaxPoolSize(2);
+        executor.setThreadNamePrefix("correo-");
+        executor.setWaitForTasksToCompleteOnShutdown(true);
+        executor.setAwaitTerminationSeconds(10);
+        executor.initialize();
+        return executor;
+    }
 }
