@@ -178,6 +178,24 @@ class CheckinIntegracionTest {
     }
 
     @Test
+    void conVentanaElResultadoSeCargaRecienConLosDosPresentes() {
+        programarDentroDe(20);
+        Long local = escenario.jugador(partido, "LOCAL");
+        Long visitante = escenario.jugador(partido, "VISITANTE");
+        ResultadoRequest dosACero = new ResultadoRequest(2, 0, null, null);
+
+        assertThatThrownBy(() -> resultadoService.cargar(local, partido, dosACero))
+                .extracting(e -> ((ApiException) e).getCodigo()).isEqualTo(CodigoError.CHECKIN_PENDIENTE);
+        checkinService.hacer(local, partido);
+        assertThatThrownBy(() -> resultadoService.cargar(local, partido, dosACero))
+                .extracting(e -> ((ApiException) e).getCodigo()).isEqualTo(CodigoError.CHECKIN_PENDIENTE);
+        checkinService.hacer(visitante, partido);
+
+        assertThat(resultadoService.cargar(local, partido, dosACero).estado())
+                .isEqualTo(EstadoPartido.RESULTADO_CARGADO);
+    }
+
+    @Test
     void cadaCheckinQuedaEnLaAuditoriaYEnElHistorialDelPartido() {
         programarDentroDe(20);
         Long local = escenario.jugador(partido, "LOCAL");

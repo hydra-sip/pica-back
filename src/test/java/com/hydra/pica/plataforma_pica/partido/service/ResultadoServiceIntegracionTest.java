@@ -16,6 +16,7 @@ import com.hydra.pica.plataforma_pica.EscenarioTorneo;
 import com.hydra.pica.plataforma_pica.TestcontainersConfiguration;
 import com.hydra.pica.plataforma_pica.common.email.EmailService;
 import com.hydra.pica.plataforma_pica.common.error.ApiException;
+import com.hydra.pica.plataforma_pica.common.error.CodigoError;
 import com.hydra.pica.plataforma_pica.common.error.ErrorCampo;
 import com.hydra.pica.plataforma_pica.partido.domain.Decision;
 import com.hydra.pica.plataforma_pica.partido.domain.EstadoPartido;
@@ -26,6 +27,7 @@ import com.hydra.pica.plataforma_pica.partido.dto.ObjecionDetalle;
 import com.hydra.pica.plataforma_pica.partido.dto.ObjecionRequest;
 import com.hydra.pica.plataforma_pica.partido.dto.PartidoDetalle;
 import com.hydra.pica.plataforma_pica.partido.dto.ResultadoRequest;
+import com.hydra.pica.plataforma_pica.partido.event.ResultadoCargado;
 import com.hydra.pica.plataforma_pica.partido.event.ResultadoConfirmado;
 import com.hydra.pica.plataforma_pica.partido.event.ResultadoObjetado;
 import jakarta.persistence.EntityManager;
@@ -109,6 +111,7 @@ class ResultadoServiceIntegracionTest {
                 WHERE accion = 'MODIFICACION' AND entidad = 'PARTIDO' AND entidad_id = ?""",
                 String.valueOf(partido))).isEqualTo(Map.of("resultado", "CARGADO", "lado", "VISITANTE"));
         assertThat(evidenciaService.listar(local, partido)).isEmpty();
+        assertThat(eventos.stream(ResultadoCargado.class)).containsExactly(new ResultadoCargado(torneo, partido));
     }
 
     @Test
@@ -235,6 +238,17 @@ class ResultadoServiceIntegracionTest {
         assertThatThrownBy(() -> resultadoService.objetar(visitante, partido, objecion(1, 1, null, null)))
                 .satisfies(e -> assertThat(campos(e))
                         .containsExactly("penalesLocal", "penalesVisitante", "evidencia"));
+    }
+
+    @Test
+    void noSeObjetaConElMismoResultadoQueSeCargo() {
+        resultadoService.cargar(local, partido, new ResultadoRequest(1, 1, 4, 2));
+        evidenciaService.subir(visitante, partido, JPG, URL);
+
+        assertThatThrownBy(() -> resultadoService.objetar(visitante, partido, objecion(1, 1, 4, 2)))
+                .extracting(e -> ((ApiException) e).getCodigo()).isEqualTo(CodigoError.OBJECION_MISMO_RESULTADO);
+        assertThat(resultadoService.objetar(visitante, partido, objecion(1, 1, 2, 4)).estado())
+                .isEqualTo(EstadoPartido.OBJETADO);
     }
 
     @Test

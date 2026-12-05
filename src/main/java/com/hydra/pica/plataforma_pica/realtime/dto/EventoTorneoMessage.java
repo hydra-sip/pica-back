@@ -8,7 +8,7 @@ import com.hydra.pica.plataforma_pica.torneo.domain.EstadoTorneo;
 /**
  * Mensaje publicado en el topic /topic/torneos/{id} (HU-305, T305-1).
  *
- * @param tipo             tipo de evento: RESULTADO_CONFIRMADO, AVANCE_LLAVE, RESULTADO_OBJETADO, ESTADO_CAMBIADO, POZO_ACTUALIZADO, SINCRONIZACION
+ * @param tipo             tipo de evento: RESULTADO_CONFIRMADO, AVANCE_LLAVE, RESULTADO_CARGADO, RESULTADO_OBJETADO, CHECKIN_HECHO, ESTADO_CAMBIADO, POZO_ACTUALIZADO, SINCRONIZACION
  * @param torneoId         id del torneo
  * @param estado           estado actual del torneo
  * @param partidoId        id del partido afectado (si aplica)
